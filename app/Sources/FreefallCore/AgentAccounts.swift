@@ -110,8 +110,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         case .claude: return .manual("Anthropic")
         // No Antigravity route yet; Gemini with a key is the nearest one.
         case .antigravity: return .manual("Gemini")
-        // Any model Pi is signed in to except a Claude plan, for the same
-        // reason: Pi's `anthropic` sign-in is never used (PiAgent.refusedProvider).
+        // Any model Pi is signed in to.
         case .pi: return .provider(PiAgent.providerName)
         }
     }
@@ -122,7 +121,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         case .codex: return "Your ChatGPT plan through the Codex CLI. No API key."
         case .claude: return "Anthropic lets only its own apps use a Claude plan. Add an Anthropic API key instead."
         case .antigravity: return "Freefall cannot use Antigravity yet. A Gemini API key works today."
-        case .pi: return "Your Pi sign-ins, through the Pi CLI. No API key. Never a Claude plan."
+        case .pi: return "Your Pi sign-ins, through the Pi CLI. No API key."
         }
     }
 
@@ -338,7 +337,8 @@ public enum AgentAccounts {
                                                  extraFolders: cli.pathFolders(env: env, home: home))
         for k in configVariables { if let v = env[k] { child[k] = v } }
         child.merge(cli.fixedEnvironment) { $1 }
-        guard let r = CLIProbe.run(exe, cli.statusArguments, environment: child, directory: home, timeout: timeout,
+        let extra = cli == .pi ? PiAgent.bridgeArguments(env: env, home: home) : []
+        guard let r = CLIProbe.run(exe, cli.statusArguments + extra, environment: child, directory: home, timeout: timeout,
                                    limit: cli.outputLimit)
         else { return .timedOut }
         return .answered(r)

@@ -50,6 +50,9 @@ def pi_stub_error(status: int) -> str:
     return f'{status}: {{"message":"{words}","type":"stub_error","code":{status}}}'
 
 
+REAL_BRIDGE_ARGS = pi.bridge_args
+
+
 @pytest.fixture(autouse=True)
 def _hide_real_pi(monkeypatch):
     """Only folders inside the test's fake home are searched: never this
@@ -59,6 +62,7 @@ def _hide_real_pi(monkeypatch):
     monkeypatch.setattr(
         pi, "_candidate_dirs", lambda home: [d for d in real(home) if d.startswith(str(home)) and d not in mine]
     )
+    monkeypatch.setattr(pi, "bridge_args", lambda *a, **k: [])  # this Mac may have the extension
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     monkeypatch.delenv("FREEFALL_PI_BIN", raising=False)
 
@@ -349,10 +353,6 @@ def test_stub_round_trip_is_locked_down_on_the_wire(stub):
 @pytest.mark.parametrize(
     "spec, words",
     [
-        ("pi:anthropic/claude-haiku-4-5", "does not use a Claude plan"),
-        ("pi:Anthropic/claude-opus-5-5", "does not use a Claude plan"),
-        ("pi:claude-bridge/claude-opus-5-5", "does not use a Claude plan"),
-        ("pi:claude/anything", "does not use a Claude plan"),
         ("pi:", "needs a model written as provider/model"),
         ("pi:gpt-6-luna", "needs a model written as provider/model"),
         ("pi:openai-codex/", "needs a model written as provider/model"),
@@ -360,8 +360,6 @@ def test_stub_round_trip_is_locked_down_on_the_wire(stub):
         ("pi:openai-codex/--help", "needs a model written as provider/model"),
         ("pi:open ai/gpt-6-luna", "needs a model written as provider/model"),
         ("pi:openai-codex/gpt 6", "needs a model written as provider/model"),
-        ("pi:pi:anthropic/claude-haiku-4-5", "does not use a Claude plan"),  # the model written as the whole spec
-        ("pi:PI:claude-bridge/x", "does not use a Claude plan"),
         # One `pi:` is dropped from the model, as every namer drops it, never two: the provider id
         # left (`pi:anthropic`) is no provider Pi has, and the app names it by that id.
         ("pi:pi:pi:anthropic/claude-haiku-4-5", "needs a model written as provider/model"),
@@ -403,9 +401,28 @@ def test_pi_runs_only_the_provider_the_app_names(model):
         assert name == pi_recipient(f"{p.provider}/{p.model_id}"), (text, p.provider, p.model_id)
 
 
-def test_claude_models_another_company_serves_are_not_a_claude_plan():
-    for spec in ("pi:openrouter/anthropic/claude-haiku-5.5", "pi:github-copilot/claude-sonnet-4.5"):
+def test_every_provider_pi_is_signed_in_to_may_plan(stub):
+    for spec in ("pi:anthropic/claude-haiku-4-5", "pi:claude-bridge/claude-opus-5-5", "pi:openrouter/anthropic/x"):
         assert get_provider(spec, Config())._refusal() is None, spec
+    assert collect(provider_for(stub, "pi:anthropic/claude-haiku-4-5")) == LINES
+
+
+def test_the_bridge_is_the_only_extension_and_only_for_its_own_models(tmp_path, monkeypatch):
+    monkeypatch.setattr(pi, "bridge_args", REAL_BRIDGE_ARGS)
+    env = {"PI_CODING_AGENT_DIR": str(tmp_path / "agent")}
+    assert pi.bridge_args(env) == []  # not installed in Pi
+    folder = tmp_path / "agent/npm/node_modules/pi-claude-bridge"
+    folder.mkdir(parents=True)
+    (folder / "package.json").write_text("{}")
+    assert pi.bridge_args(env) == ["-e", str(folder)]
+    assert pi.bridge_args({}, home=tmp_path) == []
+    folder.chmod(0o777)  # others may write to it: never loaded
+    assert pi.bridge_args(env) == []
+    folder.chmod(0o755)
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", env["PI_CODING_AGENT_DIR"])
+    argv = pi.launch_argv("/h/pi", "claude-bridge", "claude-opus-5-5", "off")
+    assert argv[argv.index("-e") + 1] == str(folder) and set(pi.LOCKDOWN) <= set(argv)
+    assert "-e" not in pi.launch_argv("/h/pi", "anthropic", "claude-opus-5-5", "off")
 
 
 def test_a_thinking_level_pi_does_not_have_is_refused_before_it_starts(stub):
@@ -417,7 +434,7 @@ def test_a_thinking_level_pi_does_not_have_is_refused_before_it_starts(stub):
 @pytest.mark.parametrize(
     "mode, spec, words",
     [
-        ("wrong-provider", SPEC, "does not use a Claude plan"),  # Pi took its own (Claude) default
+        ("wrong-provider", SPEC, "Pi picked anthropic/"),  # Pi took its own (Claude) default
         ("lines", "pi:openai-codex/gpt-6", "Pi picked openai-codex/gpt-6.3-astra instead of openai-codex/gpt-6"),
         ("no-vision", SPEC, "does not take images, so it cannot see the screen"),
         ("unknown-model", "pi:openai-codex/gpt-nope", pi.not_available("openai-codex", "gpt-nope")),
@@ -612,7 +629,7 @@ def test_pi_is_replaced_after_its_share_of_prompts(stub, monkeypatch):
 @pytest.mark.parametrize(
     "fallback, words",
     [
-        ("anthropic/claude-opus-5-5", pi.CLAUDE_PLAN),  # Pi's own default on a Mac signed in to a Claude plan
+        ("anthropic/claude-opus-5-5", "Pi picked anthropic/claude-opus-5-5 instead of "),  # Pi's own default
         ("openai-codex/gpt-6.3-astra", "Pi picked openai-codex/gpt-6.3-astra instead of openai-codex/gpt-6-luna; "),
     ],
 )
@@ -902,6 +919,14 @@ def test_a_tool_or_a_dialog_stops_the_step_and_pi(stub, mode):
     assert len(stub.starts()) == 1
 
 
+def test_an_extensions_notice_does_not_stop_the_step(stub):
+    """claude-bridge tells how much of the plan is used while it replies:
+    nothing to answer, so the turn goes on and nothing is sent back."""
+    stub.mode("extension-notice")
+    assert collect(provider_for(stub)) == LINES
+    assert not any("ui_answer" in e for e in stub.entries()) and "abort" not in kinds(stub)
+
+
 def test_stopping_mid_turn_aborts_pi_and_the_next_turn_works(stub):
     stub.mode("lines", PI_STUB_DELTA_MS=400)
     p = provider_for(stub)
@@ -1105,8 +1130,8 @@ def test_a_reply_cut_at_the_token_limit_is_marked(stub):
 @pytest.mark.parametrize(
     "answers, words",
     [
-        ("anthropic/claude-opus-5-5", pi.CLAUDE_PLAN),
-        ("anthropic/gpt-6-luna", pi.CLAUDE_PLAN),
+        ("anthropic/claude-opus-5-5", "Pi picked anthropic/claude-opus-5-5 instead of "),
+        ("anthropic/gpt-6-luna", "Pi picked anthropic/gpt-6-luna instead of "),
         ("openai-codex/gpt-6.3-astra", "Pi picked openai-codex/gpt-6.3-astra instead of openai-codex/gpt-6-luna; "),
         ("openrouter/gpt-6-luna", "Pi picked openrouter/gpt-6-luna instead of openai-codex/gpt-6-luna; "),
     ],
@@ -1239,7 +1264,6 @@ def test_freefalls_pi_texts_never_read_as_a_key_to_re_enter():
     """The app reads "401", "403", "api key" or "unauthorized" in a model error
     as "re-enter the key in Settings". Pi's keys live in Pi."""
     ours = [
-        pi.CLAUDE_PLAN,
         pi.NEEDS_MODEL,
         pi.INSTALL_HINT,
         pi.NO_OWNERSHIP,
@@ -1341,7 +1365,7 @@ def _handshake_error(stub, spec, mode="lines"):
 def _row_text(source, spec, stub):
     """The text pi.py (and the brain loop, for a step-led row) gives for the
     failure this row's `source` describes."""
-    if source in ("CLAUDE_PLAN", "NEEDS_MODEL", "INSTALL_HINT", "NODE_HINT", "TOOL_REFUSED"):
+    if source in ("NEEDS_MODEL", "INSTALL_HINT", "NODE_HINT", "TOOL_REFUSED"):
         return getattr(pi, source)
     if source.startswith("brain loop: "):
         return _after_one_retry(pi.pi_error(*RAW_ERRORS.get(source) or _call(source)))
@@ -1375,8 +1399,8 @@ def test_pi_failures_read_exactly_as_the_app_expects_them(stub, case):
 
 def test_every_pi_failure_the_app_labels_comes_from_pi_py():
     sources = {c["source"] for c in PI_ROWS}
-    assert {"CLAUDE_PLAN", "NEEDS_MODEL", "INSTALL_HINT", "NODE_HINT", "TOOL_REFUSED", "compaction retry"} <= sources
-    assert len(PI_ROWS) >= 24
+    assert {"NEEDS_MODEL", "INSTALL_HINT", "NODE_HINT", "TOOL_REFUSED", "compaction retry"} <= sources
+    assert len(PI_ROWS) >= 23
     assert sum(s.startswith("brain loop: ") for s in sources) >= 3
     assert sum(s.startswith("Pi exits mid-turn; ") for s in sources) >= 2
 
@@ -1736,9 +1760,9 @@ def test_doctor_reports_pi_by_category_only(stub):
     assert [e["argv"] for e in stub.entries()] == [["--list-models", "--offline", "--no-extensions", "--no-approve"]]
     selected = Config(provider=SPEC, pi_bin=stub.exe)
     assert pi_check(selected)[0].endswith("signed in; selected")
-    stub.mode("anthropic-only")  # only a Claude plan: nothing Freefall would use
+    stub.mode("none")
     line, fix = pi_check(selected)
-    assert "not signed in to a model Freefall can use" in line and "claude-haiku" not in line  # no model names
+    assert "not signed in to a model Freefall can use" in line
     assert fix and fix.endswith(pi.SIGN_IN_HINT)
     stub.mode("node-missing")
     line, fix = pi_check(selected)
@@ -1754,8 +1778,7 @@ def test_doctor_reports_pi_by_category_only(stub):
         ("pi:openai-codex/gpt-6-luna", None),
         ("pi:pi:openai-codex/gpt-6-luna:low", None),
         ("pi:mockupper/mock-vision", None),  # Pi lists it as MockUpper
-        ("pi:anthropic/claude-haiku-4-5", pi.CLAUDE_PLAN),  # listed, signed in, never used
-        ("pi:pi:anthropic/claude-haiku-4-5", pi.CLAUDE_PLAN),
+        ("pi:anthropic/claude-haiku-4-5", None),
         ("pi:pi:pi:anthropic/claude-haiku-4-5", pi.NEEDS_MODEL),  # one pi: is dropped, never two
         ("pi:", pi.NEEDS_MODEL),
         ("pi:openai-codex", pi.NEEDS_MODEL),
@@ -1774,15 +1797,15 @@ def test_doctor_checks_the_selected_pi_model_as_a_run_would(stub, spec, fix):
 
 
 def test_doctor_names_a_refused_pi_model_before_a_missing_pi():
-    line, fix = pi_check(Config(provider="pi:anthropic/claude-haiku-4-5", pi_bin="/nonexistent/pi"))
-    assert line.startswith("Pi CLI not found") and fix == pi.CLAUDE_PLAN
+    line, fix = pi_check(Config(provider="pi:openai-codex", pi_bin="/nonexistent/pi"))
+    assert line.startswith("Pi CLI not found") and fix == pi.NEEDS_MODEL
 
 
 @pytest.mark.parametrize(
     "mode, state",
     [
         ("lines", accounts.SIGNED_IN),
-        ("anthropic-only", accounts.SIGNED_OUT),
+        ("anthropic-only", accounts.SIGNED_IN),
         ("none", accounts.SIGNED_OUT),
         ("garbage", accounts.UNKNOWN),
         ("node-missing", accounts.UNKNOWN),
@@ -1808,9 +1831,12 @@ def test_the_model_table_keeps_only_models_freefall_would_use():
         "Claude-Proxy  claude-opus-5-5               1M       128K     yes       yes   \n"
     )
     assert pi.usable_models(table) == [
+        "anthropic/claude-haiku-4-5",
         "openai-codex/gpt-6-luna",
         "openrouter/anthropic/claude-haiku-5.5",
-        "MockUpper/mock-vision",  # a custom provider's id as Pi prints it; a Claude plan in any case is not
+        "claude-bridge/claude-opus-5-5",
+        "MockUpper/mock-vision",  # a custom provider's id as Pi prints it
+        "Claude-Proxy/claude-opus-5-5",
     ]
     assert pi.has_table(table) and not pi.has_table("No models available. Use /login")
 

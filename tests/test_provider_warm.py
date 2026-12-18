@@ -251,10 +251,10 @@ def test_closing_the_session_while_pi_starts_leaves_no_pi(pi_stub):
     assert clients == {} and live == set()
 
 
-def test_a_claude_plan_through_pi_warms_nothing(pi_stub):
+def test_a_refused_pi_spec_warms_nothing(pi_stub):
     async def work(ws, s):
         await asyncio.wait({s.warming}, timeout=10)
         return s.warming.exception()
 
-    error = asyncio.run(session(Hub(pi_config(pi_stub, "pi:anthropic/claude-haiku-4-5")), work))
+    error = asyncio.run(session(Hub(pi_config(pi_stub, "pi:openai-codex")), work))
     assert error is None and pi_stub.entries() == []  # refused before Pi starts; the warm-up only logs it

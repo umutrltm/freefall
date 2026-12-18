@@ -2,11 +2,6 @@
  "about": "Pi failures as the app shows them ('Model call failed (<spec>): <text>' from session.failure_message, including the brain loop's step-led form for 429/5xx) and the short label CompanionNotice gives each. src/freefall/providers/pi.py (and the brain loop for step-led rows) must produce exactly these texts (tests/test_pi_provider.py) and CompanionNotice.modelProblem must map them to these labels (CompanionNoticeTests). short null = no special label. Pi labels come only from Freefall's own sentences at the start of the reason or the loop's step lead, never from words inside Pi's or the provider's text; a Pi message never gets 'Re-enter the key' advice. Non-Pi rows check that Pi advice is never given for another provider.",
  "cases": [
   {
-   "message": "Model call failed (pi:anthropic/claude-haiku-4-5): Freefall does not use a Claude plan through Pi: Anthropic lets only its own apps use one. Pick another Pi model, or use the Anthropic provider with an Anthropic key.",
-   "short": "Freefall never uses a Claude plan",
-   "source": "CLAUDE_PLAN"
-  },
-  {
    "message": "Model call failed (pi:openai-codex): Pi needs a model written as provider/model, for example openai-codex/gpt-6-luna (pi:openai-codex/gpt-6-luna as a brain spec).",
    "short": "Pi needs a model",
    "source": "NEEDS_MODEL"

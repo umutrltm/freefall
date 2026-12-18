@@ -191,7 +191,7 @@ def test_two_pi_specs_are_one_service_exactly_when_they_are_named_the_same():
             same = _service("pi:" + a) == _service("pi:" + b)
             assert same == (pi_recipient(a) == pi_recipient(b)), (a, b)
     assert DISCLOSURE_CASES["unknown"] == PI_UNKNOWN_COMPANY
-    assert len(PI_COMPANIES) == 44
+    assert len(PI_COMPANIES) == 45
 
 
 def test_a_pi_spec_is_the_company_behind_its_pi_provider():

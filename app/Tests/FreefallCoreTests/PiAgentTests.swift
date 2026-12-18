@@ -29,9 +29,10 @@ import Testing
         ["openrouter", "liquid/lfm-3-1.7b:free", "262.1K", "8.2K", "no", "no"],
     ])
 
-    @Test func usableModelsSeeTheScreenAndAreNeverAClaudePlan() {
+    @Test func usableModelsSeeTheScreen() {
         #expect(Self.signedIn.contains("yes   \n"), "rows end in spaces, as Pi pads them")
-        let usable = ["openai-codex/gpt-6-luna", "openai-codex/gpt-6.1-terra", "openrouter/anthropic/claude-haiku-5.5",
+        let usable = ["anthropic/claude-haiku-5-5", "anthropic/claude-opus-5-5", "claude-bridge/claude-opus-5-5",
+                      "openai-codex/gpt-6-luna", "openai-codex/gpt-6.1-terra", "openrouter/anthropic/claude-haiku-5.5",
                       "openrouter/google/gemini-3.1-flash-lite", "openrouter/google/gemma-4-26b-a4b-it:free"]
         #expect(PiAgent.usableModels(output: Self.signedIn) == usable)
         // The probe reads stdout and stderr together: warnings around the table change nothing.
@@ -49,7 +50,7 @@ import Testing
         let textOnly = Self.table([["openrouter", "liquid/lfm-3-1.7b:free", "262.1K", "8.2K", "no", "no"]])
         #expect(PiAgent.classify(exitCode: 0, output: Self.signedIn) == .signedIn)
         #expect(PiAgent.classify(exitCode: 0, output: codex) == .signedIn)
-        #expect(PiAgent.classify(exitCode: 0, output: claudeOnly) == .signedOut, "a Claude plan alone is not usable")
+        #expect(PiAgent.classify(exitCode: 0, output: claudeOnly) == .signedIn)
         #expect(PiAgent.classify(exitCode: 0, output: textOnly) == .signedOut, "the planner must see the screen")
         #expect(PiAgent.classify(exitCode: 0, output: Self.table([])) == .signedOut)
         #expect(PiAgent.classify(exitCode: 0, output: "No models available. Use /login or set an API key environment variable.\n")
@@ -62,13 +63,6 @@ import Testing
         #expect(PiAgent.classify(exitCode: 0, output: "Usage: pi [options]\n") == .unknown)
     }
 
-    @Test func aClaudePlanIsRefusedAndClaudeFromAnotherCompanyIsNot() {
-        for p in ["anthropic", "Anthropic", " anthropic ", "claude-bridge", "claude"] { #expect(PiAgent.refusedProvider(p), "\(p)") }
-        for p in ["openai-codex", "openrouter", "github-copilot", "amazon-bedrock", "google-vertex", "my-anthropic-proxy"] {
-            #expect(!PiAgent.refusedProvider(p), "\(p)")
-        }
-    }
-
     @Test func theModelToStartOnIsTheBestOnePiCanUse() {
         #expect(PiAgent.preferredModel(from: PiAgent.usableModels(output: Self.signedIn)) == "openai-codex/gpt-6-luna")
         #expect(PiAgent.preferredModel(from: ["openrouter/google/gemini-3.1-flash-lite", "openrouter/openai/gpt-6-luna",
@@ -76,10 +70,10 @@ import Testing
         #expect(PiAgent.preferredModel(from: ["google/gemini-3.1-flash-lite", "openai/gpt-6-luna"]) == "openai/gpt-6-luna")
         #expect(PiAgent.preferredModel(from: ["xai/grok-5", "github-copilot/gpt-5"]) == "xai/grok-5", "none preferred: Pi's first")
         #expect(PiAgent.preferredModel(from: []) == nil)
-        #expect(PiAgent.preferredModel(from: ["anthropic/claude-haiku-5-5", "gpt-6-luna"]) == nil, "never a Claude plan or a bare id")
+        #expect(PiAgent.preferredModel(from: ["gpt-6-luna"]) == nil, "never a bare id")
         #expect(PiAgent.preferred.first == PiAgent.defaultModel)
         for m in PiAgent.preferred + [PiAgent.defaultModel] {
-            #expect(PiAgent.providerAndModel(m).map { !PiAgent.refusedProvider($0.provider) } == true, "\(m)")
+            #expect(PiAgent.providerAndModel(m) != nil, "\(m)")
         }
     }
 
@@ -101,15 +95,13 @@ import Testing
 
     /// A custom provider in Pi's models.json can have capitals (`MockUpper`):
     /// Pi lists it as written and accepts it in any case, so it is offered as
-    /// written. A Claude plan is refused in any case.
+    /// written.
     @Test func aProviderWithCapitalsIsOfferedAsPiPrintsIt() {
         let out = Self.table([["MockUpper", "mock-vision", "128K", "16K", "no", "yes"],
                               ["Anthropic", "claude-haiku-5-5", "1M", "128K", "yes", "yes"],
                               ["Claude-Bridge", "claude-opus-5-5", "1M", "128K", "yes", "yes"]])
-        #expect(PiAgent.usableModels(output: out) == ["MockUpper/mock-vision"])
+        #expect(PiAgent.usableModels(output: out) == ["MockUpper/mock-vision", "Anthropic/claude-haiku-5-5", "Claude-Bridge/claude-opus-5-5"])
         #expect(PiAgent.classify(exitCode: 0, output: out) == .signedIn)
-        #expect(PiAgent.classify(exitCode: 0, output: Self.table([["ANTHROPIC", "claude-haiku-5-5", "1M", "128K", "yes", "yes"]]))
-                == .signedOut)
         #expect(PiAgent.preferredModel(from: PiAgent.usableModels(output: out)) == "MockUpper/mock-vision")
         #expect(BrainLaunch.spec(provider: PiAgent.providerName, model: "MockUpper/mock-vision") == "pi:MockUpper/mock-vision")
         #expect(Disclosure.piCompany(model: "MockUpper/mock-vision") == "mockupper")
@@ -135,7 +127,7 @@ import Testing
     }
 
     @Test func theWordsNameTheBoundary() {
-        #expect(PiAgent.explainer.contains("never reads its sign-in files") && PiAgent.explainer.contains("Not a Claude plan"))
+        #expect(PiAgent.explainer.contains("never reads its sign-in files"))
         #expect(PiAgent.signInHint == "In Terminal run pi and type /login.")
         // Pi in Terminal also takes a key from the shell, which never reaches the Pi Freefall runs.
         #expect(PiAgent.shellKeyNote.contains("only in your shell") && !PiAgent.shellKeyNote.lowercased().contains("api key"))

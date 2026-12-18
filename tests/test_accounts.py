@@ -90,10 +90,7 @@ def test_every_status_command(home, monkeypatch):
     lines = accounts.summary(found)
     assert not any("max" in line or "sk-" in line or "gpt-6" in line for line in lines)  # only categories
     assert "Anthropic API key" in lines[1]
-    assert (
-        lines[3]
-        == "Pi (pi): signed in; use provider pi: (no API key; any model Pi is signed in to except a Claude plan)"
-    )
+    assert lines[3] == "Pi (pi): signed in; use provider pi: (no API key; any model Pi is signed in to)"
 
 
 def test_a_hanging_cli_times_out_without_holding_up_the_others(home, monkeypatch):
@@ -163,9 +160,8 @@ def test_doctor_lines_come_from_detect_only():
     "code, text, state",
     [
         (0, PI_TABLE, accounts.SIGNED_IN),
-        # Signed in only to a Claude plan, a Claude Code bridge or text-only models: nothing Freefall would use.
-        (0, PI_TABLE.replace("openai-codex  gpt-6-luna", "claude-bridge claude-opus-5"), accounts.SIGNED_OUT),
-        (0, "\n".join(PI_TABLE.splitlines()[::3]), accounts.SIGNED_OUT),
+        (0, PI_TABLE.replace("openai-codex  gpt-6-luna", "claude-bridge claude-opus-5"), accounts.SIGNED_IN),
+        (0, PI_TABLE.replace(" yes\n", " no\n").replace(" yes ", " no "), accounts.SIGNED_OUT),  # text-only
         (0, PI_TABLE.splitlines()[0], accounts.SIGNED_OUT),  # the table, no rows
         (0, "Warning: no models\nNo models available. Use /login to log into a provider.", accounts.SIGNED_OUT),
         (0, "", accounts.UNKNOWN),

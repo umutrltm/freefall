@@ -83,8 +83,8 @@ def _classify_exit(code: int, text: str) -> str:
 def _classify_pi(code: int, text: str) -> str:
     """`pi --list-models` prints a table of the models whose provider Pi has a
     sign-in or key for (model names only, never the sign-in). Signed in means
-    at least one of them is a model Freefall would use: it takes images and is
-    not a Claude plan. Same rules as `PiAgent.classify` in the app."""
+    at least one of them is a model Freefall would use: it takes images. Same
+    rules as `PiAgent.classify` in the app."""
     if code != 0 or "env: node" in text:  # 127: Pi's launcher found no Node.js
         return UNKNOWN
     if pi.usable_models(text):
@@ -129,7 +129,7 @@ CLIS = (
         "pi",
         ("--list-models", "--offline", "--no-extensions", "--no-approve"),
         "Pi",
-        "provider pi: (no API key; any model Pi is signed in to except a Claude plan)",
+        "provider pi: (no API key; any model Pi is signed in to)",
         _classify_pi,
         tuple(pi.FIXED_ENV.items()),
         limit=PI_LIMIT,
@@ -227,7 +227,8 @@ def status_output(
     child = chatgpt.child_env(exe, env, home)
     child.update({k: env[k] for k in _CONFIG_VARS if k in env})
     child.update(cli.env)
-    return run_status([exe, *cli.args], child, str(home), timeout, cli.limit)
+    extra = pi.bridge_args(env, home) if cli.id == "pi" else []  # its models are listed too
+    return run_status([exe, *cli.args, *extra], child, str(home), timeout, cli.limit)
 
 
 def detect(

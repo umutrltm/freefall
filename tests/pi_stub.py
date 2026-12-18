@@ -31,7 +31,7 @@ trimmed environment):
                      middle) | retry (fails after one line; Pi retries) | retry-before-text
                      (fails before any text; Pi retries) | compaction (the first turn is cut at the
                      token limit, then Pi plans it again from a summary) | tool | tool-run |
-                     extension-ui | hang | error | length | wrong-provider (Pi's own default
+                     extension-ui | extension-notice | hang | error | length | wrong-provider (Pi's own default
                      model) | wrong-reply | new-session-fallback | no-vision | unknown-model (a
                      custom id Pi does not list) | signed-out (the prompt is refused) |
                      usage-limit | crash | exit-idle (ends on its own after the model check) |
@@ -474,6 +474,9 @@ class Pi:
             out({"type": "message_end", "message": self.assistant("toolUse")})
             out({"type": "tool_execution_start", "toolCallId": "call_1", "toolName": "bash", "args": {"command": "ls"}})
             self.wait(None)
+        if MODE == "extension-notice":
+            notice = {"method": "notify", "message": "46% used", "notifyType": "warning"}
+            out({"type": "extension_ui_request", "id": "ui-0", **notice})
         if MODE == "extension-ui":
             out(
                 {

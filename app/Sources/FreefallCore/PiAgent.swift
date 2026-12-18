@@ -24,7 +24,7 @@ public enum PiAgent {
 
     /// The one line shown next to the option.
     public static let explainer =
-        "Any model your Pi is signed in to, through the Pi CLI. No API key. Freefall only runs Pi and never reads its sign-in files. Not a Claude plan: Anthropic lets only its own apps use one."
+        "Any model your Pi is signed in to, through the Pi CLI. No API key. Freefall only runs Pi and never reads its sign-in files."
 
     /// Pi signs in only in a terminal (`/login` is interactive), so the app
     /// names the steps instead of running them.
@@ -53,15 +53,15 @@ public enum PiAgent {
         }
     }
 
-    /// Pi providers Freefall never uses: `anthropic` is a Claude Free, Pro,
-    /// Max or Ultra sign-in in Pi, and a `claude*` provider (an extension
-    /// such as claude-bridge) runs Claude Code. Anthropic's terms let only its
-    /// own apps use a Claude plan. Claude models billed by another company
-    /// (OpenRouter, GitHub Copilot) are not a Claude plan and are allowed.
-    /// Same rule as the brain (src/freefall/providers/pi.py).
-    public static func refusedProvider(_ provider: String) -> Bool {
-        let p = provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return p == "anthropic" || p.hasPrefix("claude")
+    /// `-e <folder>` for the pi-claude-bridge extension when the user installed
+    /// it in Pi, else nothing: the one extension Freefall loads, so the models
+    /// it adds (`claude-bridge/...`) are listed too. Same rule as `bridge_args`
+    /// in src/freefall/providers/pi.py.
+    static func bridgeArguments(env: [String: String], home: String) -> [String] {
+        let agent = env["PI_CODING_AGENT_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? "\(home)/.pi/agent"
+        let folder = (agent as NSString).expandingTildeInPath + "/npm/node_modules/pi-claude-bridge"
+        let there = folder.hasPrefix("/") && FileManager.default.fileExists(atPath: folder + "/package.json")
+        return there && ChatGPTPlan.safeItem(folder) ? ["-e", folder] : []
     }
 
     /// `openrouter/google/gemini-3.1-flash-lite` -> ("openrouter",
@@ -111,7 +111,7 @@ public enum PiAgent {
         /// The model takes images: it can see the screen.
         let images: Bool
 
-        var usable: Bool { images && !PiAgent.refusedProvider(provider) }
+        var usable: Bool { images }
     }
 
     /// Each line of the output, split into its space-aligned columns.
@@ -139,8 +139,7 @@ public enum PiAgent {
     }
 
     /// The models Freefall may use, as `provider/id` in Pi's order and as Pi
-    /// prints them: rows that take images (the planner must see the screen)
-    /// and whose provider is not refused, in any case.
+    /// prints them: rows that take images (the planner must see the screen).
     public static func usableModels(output: String) -> [String] {
         rows(output).filter(\.usable).map { "\($0.provider)/\($0.id)" }
     }
@@ -148,7 +147,7 @@ public enum PiAgent {
     /// The model to start on: the first of `preferred` that Pi can use, else
     /// the first it lists. Nil when it lists none Freefall may use.
     public static func preferredModel(from models: [String]) -> String? {
-        let allowed = models.filter { providerAndModel($0).map { !refusedProvider($0.provider) } ?? false }
+        let allowed = models.filter { providerAndModel($0) != nil }
         return preferred.first(where: allowed.contains) ?? allowed.first
     }
 
@@ -160,7 +159,7 @@ public enum PiAgent {
         if exitCode != 0 || output.contains("env: node") { return .unknown }
         let rows = rows(output)
         if rows.contains(where: \.usable) { return .signedIn }
-        // Signed in only to refused or text-only models, or to none at all.
+        // Signed in only to text-only models, or to none at all.
         if !rows.isEmpty || hasHeader(output) || output.contains("No models available") { return .signedOut }
         return .unknown
     }
@@ -175,7 +174,7 @@ public enum PiAgent {
     /// protocol/pi-disclosure-cases.json the same way.
     static let companies: [String: (name: String, routes: Bool)] = [
         "openai": ("OpenAI", false), "openai-codex": ("OpenAI", false),
-        "anthropic": ("Anthropic", false),
+        "anthropic": ("Anthropic", false), "claude-bridge": ("Anthropic", false),
         "google": ("Google", false), "google-ai-ultra": ("Google", false),
         "xai": ("xAI", false),
         "mistral": ("Mistral", false),

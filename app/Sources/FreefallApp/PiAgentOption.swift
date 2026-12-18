@@ -62,7 +62,7 @@ extension AppState {
 
     /// The Pi model to use: the one in use while Pi is on and Pi still lists
     /// it, else the first preferred model Pi can use, else the first it lists,
-    /// else `PiAgent.defaultModel` (Pi not asked yet). Never a Claude plan.
+    /// else `PiAgent.defaultModel` (Pi not asked yet).
     var piModel: String {
         let inUse = BrainLaunch.launchModel(provider: PiAgent.providerName, model: model)
         if usePi, piModels.contains(inUse) { return inUse }

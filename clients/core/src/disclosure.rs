@@ -137,7 +137,7 @@ const PI_UNKNOWN: &str = "the company your Pi model uses";
 fn pi_company(provider: &str) -> Option<(&'static str, bool)> {
     Some(match provider {
         "openai" | "openai-codex" => ("OpenAI", false),
-        "anthropic" => ("Anthropic", false),
+        "anthropic" | "claude-bridge" => ("Anthropic", false),
         "google" | "google-ai-ultra" => ("Google", false),
         "xai" => ("xAI", false),
         "mistral" => ("Mistral", false),

@@ -525,6 +525,7 @@ PI_COMPANIES: dict[str, tuple[str, bool]] = {
     "openai": ("OpenAI", False),
     "openai-codex": ("OpenAI", False),
     "anthropic": ("Anthropic", False),
+    "claude-bridge": ("Anthropic", False),  # Claude Code, through the pi-claude-bridge extension
     "google": ("Google", False),
     "google-ai-ultra": ("Google", False),
     "xai": ("xAI", False),

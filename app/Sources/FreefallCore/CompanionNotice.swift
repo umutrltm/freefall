@@ -123,9 +123,7 @@ public struct CompanionNotice: Equatable, Sendable {
         func starts(_ sentence: String, then more: String? = nil) -> Bool {
             reason.hasPrefix(sentence) && (more.map { reason.contains($0) } ?? true)
         }
-        if starts("Freefall does not use a Claude plan through Pi") {
-            return ("Freefall never uses a Claude plan", "")
-        } else if starts("Pi needs a model written as") {
+        if starts("Pi needs a model written as") {
             return ("Pi needs a model", "")
         } else if starts("Pi is not installed") {
             return ("Pi is not installed", "")

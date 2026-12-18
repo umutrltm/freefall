@@ -19,13 +19,12 @@ What Freefall does and does not do here:
 - It never reads, copies or forwards Pi's credentials, and never asks Pi for
   them. Pi signs in by itself; which providers it can reach comes from its
   own list of available models, which holds no key.
-- It never uses a Claude plan: Anthropic lets only its own apps use one. The
-  `anthropic` provider and any `claude*` provider are refused before Pi
-  starts. A Claude model another company serves and bills (OpenRouter, GitHub
-  Copilot) is that company's.
-- Pi runs locked down: no tools, extensions, skills, prompt templates, themes,
+- It offers every model Pi is signed in to that reads images, a Claude
+  sign-in kept in Pi included. Only the model the user picked ever runs.
+- Pi runs locked down: no tools, skills, prompt templates, themes,
   context files, MCP servers, project settings or session file, no network at
-  start, and Freefall's own system prompt. Before anything about the screen
+  start, and Freefall's own system prompt. No extension is loaded but
+  claude-bridge, and only for its own models. Before anything about the screen
   is sent, Pi must report exactly the model Freefall asked for (Pi otherwise
   takes a near name, a custom model or its own default), a model that takes
   images, from a provider Pi is signed in to. Pi reloads its models for every
@@ -92,10 +91,6 @@ IDLE_CLOSE_S = 600.0  # an unused Pi process (about 100 MiB) is closed; the next
 # it). Never "401", "403", "api key" or "unauthorized" in Freefall's own
 # words: the app reads those as a key to re-enter in Freefall, and Pi's keys
 # live in Pi.
-CLAUDE_PLAN = (
-    "Freefall does not use a Claude plan through Pi: Anthropic lets only its own apps use one. "
-    "Pick another Pi model, or use the Anthropic provider with an Anthropic key."
-)
 NEEDS_MODEL = (
     "Pi needs a model written as provider/model, for example openai-codex/gpt-6-luna "
     "(pi:openai-codex/gpt-6-luna as a brain spec)."
@@ -140,14 +135,6 @@ def usage_limit(provider: str) -> str:
     return f"Your {provider} plan's usage limit is reached (from Pi). Try again later or pick another Pi model."
 
 
-def refused_provider(provider: str) -> bool:
-    """A Claude plan: Pi's `anthropic` sign-in, or a provider that runs Claude
-    Code (the claude-bridge extension and the like). Kept in step with
-    `PiAgent.refusedProvider` in the app."""
-    p = provider.strip().lower()
-    return p == "anthropic" or p.startswith("claude")
-
-
 def bare_model(model: str) -> str:
     """The model part of a spec as the app names it: blanks around it and one
     leading `pi:` (any case: a model written as the whole spec) removed. Only
@@ -188,8 +175,6 @@ def model_problem(got_provider: str, got_id: str, provider: str, model_id: str) 
     """Why the model Pi holds (or answered with) is not the one Freefall
     asked for, in plain words; None when it is. The id Pi reports is always
     the one it was configured with, never the provider's own model name."""
-    if refused_provider(got_provider):
-        return CLAUDE_PLAN
     if not same_provider(got_provider, provider) or got_id != model_id:
         picked = f"{got_provider}/{got_id}" if got_provider else "no model"
         return f"Pi picked {picked} instead of {provider}/{model_id}; check the model name with pi --list-models."
@@ -291,7 +276,7 @@ def child_env(pi: str, env: dict[str, str] | None = None, home: Path | None = No
 LOCKDOWN = (
     "--no-session",  # nothing saved in ~/.pi/agent/sessions
     "--no-tools",  # no read, bash, edit or write tool
-    "--no-extensions",  # no Claude Code bridge, virtual model, extension tool or dialog
+    "--no-extensions",  # no virtual model, extension tool or dialog (an explicit -e still loads: bridge_args)
     "--no-skills",
     "--no-prompt-templates",
     "--no-themes",
@@ -302,13 +287,40 @@ LOCKDOWN = (
 )
 
 
+BRIDGE = "claude-bridge"  # the provider id of the pi-claude-bridge extension
+
+
+def bridge_args(env: dict[str, str] | None = None, home: Path | None = None) -> list[str]:
+    """`-e <folder>` for the pi-claude-bridge extension when the user
+    installed it in Pi, else nothing. It is the one extension Freefall loads:
+    it adds models (claude-bridge/...) and runs Claude Code with no tools of
+    its own. Same rule as `PiAgent.bridgeArguments` in the app."""
+    environ = dict(os.environ) if env is None else env
+    agent = environ.get("PI_CODING_AGENT_DIR") or str((home or Path.home()) / ".pi/agent")
+    folder = Path(agent).expanduser() / "npm/node_modules/pi-claude-bridge"
+    ok = folder.is_absolute() and (folder / "package.json").is_file() and chatgpt._safe_owner(folder)
+    return ["-e", str(folder)] if ok else []
+
+
 def launch_argv(pi: str, provider: str, model_id: str, thinking: str) -> list[str]:
     """The locked-down `pi --mode rpc` command line: LOCKDOWN, the exact
     provider, model and thinking level (never Pi's own defaults), and
     Freefall's system prompt with nothing appended from Pi's folder
-    (APPEND_SYSTEM.md)."""
+    (APPEND_SYSTEM.md). The bridge is loaded only for its own models."""
+    extension = bridge_args() if provider == BRIDGE else []
     choice = ["--thinking", thinking, "--provider", provider, "--model", model_id]
-    return [pi, "--mode", "rpc", *LOCKDOWN, *choice, "--system-prompt", PREAMBLE, "--append-system-prompt", ""]
+    return [
+        pi,
+        "--mode",
+        "rpc",
+        *LOCKDOWN,
+        *extension,
+        *choice,
+        "--system-prompt",
+        PREAMBLE,
+        "--append-system-prompt",
+        "",
+    ]
 
 
 # ------------------------------------------------------------ Pi's model table
@@ -335,8 +347,8 @@ def has_table(text: str) -> bool:
 
 def usable_models(text: str) -> list[str]:
     """`provider/model` for each row Freefall would use: the model takes
-    images (the planner must see the screen) and is not a Claude plan."""
-    return [f"{p}/{m}" for p, m, images in model_rows(text) if images and not refused_provider(p)]
+    images (the planner must see the screen)."""
+    return [f"{p}/{m}" for p, m, images in model_rows(text) if images]
 
 
 def listed_problem(rows: list[tuple[str, str, bool]], provider: str, model_id: str) -> str | None:
@@ -747,7 +759,7 @@ class PiClient:
 async def handshake(client: PiClient, provider: str, model_id: str) -> None:
     """Before anything about the screen is sent: Pi runs exactly the model
     Freefall asked for (it otherwise takes a near name, a custom model or its
-    own default), never a Claude plan, the model takes images, and Pi is
+    own default), the model takes images, and Pi is
     signed in to its provider (only those are in its available models)."""
     try:
         async with asyncio.timeout(HANDSHAKE_S):
@@ -828,6 +840,11 @@ def build_message(messages: Sequence[Message]) -> str:
     return f"<instructions>\n{system}\n</instructions>\n\n{text}" if system else text
 
 
+# What an extension shows without asking anything (pi docs, rpc-extension-ui).
+# Any other request is a dialog, and fails the step.
+_NOTICES = frozenset({"notify", "setStatus", "setWidget", "setTitle", "set_editor_text"})
+
+
 def _compacts_to_retry(ev: dict) -> bool:
     """Pi summarizes the turn to plan it again (it ran out of room, or cut
     the reply short): the retry would plan from Pi's summary, not from
@@ -838,7 +855,7 @@ def _compacts_to_retry(ev: dict) -> bool:
 
 
 class PiProvider:
-    """Plans with a model the user's Pi is signed in to, never a Claude plan."""
+    """Plans with a model the user's Pi is signed in to."""
 
     supports_images = True
     supports_audio_in = False
@@ -871,8 +888,6 @@ class PiProvider:
 
     def _refusal(self) -> str | None:
         """Why this spec never runs, decided before Pi starts; None when it may."""
-        if refused_provider(self.spec.partition("/")[0]):
-            return CLAUDE_PLAN
         if not self.provider:
             return NEEDS_MODEL
         if self.thinking not in THINKING:
@@ -924,9 +939,8 @@ class PiProvider:
 
     async def _fresh_session(self, client: PiClient, deadline: float) -> None:
         """A new Pi session: no history, not even a stopped turn's request.
-        Pi reloads its models for it, and falls back to its own default (on
-        a Mac signed in to a Claude plan, that plan) when the model it ran is
-        gone: it must still hold exactly Freefall's model. Bounded like the
+        Pi reloads its models for it, and falls back to its own default when
+        the model it ran is gone: it must still hold exactly Freefall's model. Bounded like the
         handshake (and by the turn's `deadline`): a Pi that does not answer
         in time, or fails here, is closed before anything about the screen
         is sent, and the next turn starts and checks a new one."""
@@ -1044,6 +1058,8 @@ class PiProvider:
                         retrying = True
                 elif kind in ("compaction_start", "compaction_end") and _compacts_to_retry(ev):
                     raise ProviderError(COMPACTED)
+                elif kind == "extension_ui_request" and ev.get("method") in _NOTICES:
+                    continue  # words for a person at Pi's own screen (the bridge's plan usage); nothing waits
                 elif kind == "extension_ui_request":
                     if ev.get("id"):
                         client.notify("extension_ui_response", id=ev["id"], cancelled=True)

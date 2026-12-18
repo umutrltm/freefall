@@ -77,7 +77,7 @@ import Testing
     /// (Pi keeps its own sign-in), another provider's never gets Pi's advice,
     /// and a step is never said twice.
     @Test func everySharedPiFailureGetsItsLabel() {
-        #expect(Self.piErrors.count >= 27, "protocol/pi-error-cases.json was not read")
+        #expect(Self.piErrors.count >= 26, "protocol/pi-error-cases.json was not read")
         #expect(Self.piErrors.contains { $0.short == nil } && Self.piErrors.contains { !$0.message.contains("(pi:") })
         let steps = [CompanionNotice.keyStep, CompanionNotice.quotaStep, CompanionNotice.retryStep, CompanionNotice.slowStep,
                      CompanionNotice.networkStep, PiAgent.signInHint]

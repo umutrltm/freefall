@@ -49,8 +49,8 @@ import Testing
     @Test func signedInSignedOutAndMissing() throws {
         try fake("codex", #"[ "$1 $2" = "login status" ] && echo "Logged in using ChatGPT" && exit 0; exit 9"#)
         try fake("claude", #"[ "$1 $2" = "auth status" ] || exit 9; echo '{"loggedIn": false, "authMethod": "none"}'"#)
-        // agy missing: no file. Pi signed in only to a Claude plan, which Freefall never uses.
-        try fakePi(["anthropic     claude-haiku-5-5              1M       128K     yes       yes   "])
+        // agy missing: no file. Pi has only a text model, which cannot see the screen.
+        try fakePi(["openrouter    liquid/lfm-3-1.7b:free        262.1K   8.2K     no        no    "])
         let found = detect()
         #expect(found[.codex] == .signedIn)
         #expect(found[.claude] == .signedOut)
@@ -89,7 +89,7 @@ import Testing
     }
 
     /// Pi lists its models offline, with no key and no sign-in token, and only
-    /// the models Freefall may use come back: no Claude plan, none without images.
+    /// the models Freefall may use come back: none without images.
     @Test func piListsItsModelsOfflineWithNoKeys() throws {
         // NODE_EXTRA_CA_CERTS (a certificate file's path) is kept, as the brain
         // keeps it for Pi behind a proxy that re-signs TLS; NODE_OPTIONS never is.
@@ -110,12 +110,31 @@ import Testing
                    "NODE_OPTIONS": "--require " + root + "/hook.js"]
         let (account, models) = AgentAccounts.checkPi(env: env, home: root, timeout: 3, isTrusted: onlyFakes)
         #expect(account == .signedIn)
-        #expect(models == ["openrouter/google/gemini-3.1-flash-lite"])
+        #expect(models == ["anthropic/claude-haiku-5-5", "openrouter/google/gemini-3.1-flash-lite"])
         #expect(detect(env: env)[.pi] == .signedIn)  // the same answer, as a category only
         // Not signed in, not installed: no models at all.
         try fake("pi", "echo 'No models available. Use /login or set an API key environment variable.'")
         #expect(AgentAccounts.checkPi(env: env, home: root, timeout: 3, isTrusted: onlyFakes) == (.signedOut, []))
         #expect(AgentAccounts.checkPi(env: env, home: root, timeout: 3, isTrusted: { _ in false }) == (.missing, []))
+    }
+
+    /// The claude-bridge extension is the only one the probe loads, when Pi has it.
+    @Test func theBridgesModelsAreListedToo() throws {
+        let agent = root + "/agent", bridge = agent + "/npm/node_modules/pi-claude-bridge"
+        let env = ["HOME": root, "PATH": "", "PI_CODING_AGENT_DIR": agent]
+        #expect(PiAgent.bridgeArguments(env: env, home: root).isEmpty)
+        try FileManager.default.createDirectory(atPath: bridge, withIntermediateDirectories: true)
+        try "{}".write(toFile: bridge + "/package.json", atomically: true, encoding: .utf8)
+        #expect(PiAgent.bridgeArguments(env: env, home: root) == ["-e", bridge])
+        try fake("pi", """
+            [ "$*" = "--list-models --offline --no-extensions --no-approve -e \(bridge)" ] || exit 9
+            echo 'provider       model            context  max-out  thinking  images'
+            echo 'claude-bridge  claude-opus-5-5  1M       128K     yes       yes   '
+            """)
+        #expect(AgentAccounts.checkPi(env: env, home: root, timeout: 3, isTrusted: onlyFakes)
+                == (.signedIn, ["claude-bridge/claude-opus-5-5"]))
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: bridge)
+        #expect(PiAgent.bridgeArguments(env: env, home: root).isEmpty, "others may write to it: never loaded")
     }
 
     /// FREEFALL_PI_BIN, as the brain reads it: absolute and trusted, and nothing else is tried.
@@ -312,13 +331,13 @@ import Testing
         #expect(AgentCLI.claude.classify(exitCode: 0, output: "not json") == .unknown)
         #expect(AgentCLI.claude.classify(exitCode: 1, output: "{\"loggedIn\": true}") == .signedOut)
         #expect(AgentCLI.antigravity.classify(exitCode: 2, output: "") == .signedOut)
-        // Pi: its model list. A Claude plan alone is not a sign-in Freefall can use, and a
+        // Pi: its model list. A
         // missing Node.js (exit 127) says nothing about the sign-in.
         let header = "provider      model             context  max-out  thinking  images\n"
         #expect(AgentCLI.pi.classify(exitCode: 0, output: header + "openai-codex  gpt-6-luna        272K     128K     yes       yes\n")
                 == .signedIn)
         #expect(AgentCLI.pi.classify(exitCode: 0, output: header + "anthropic     claude-haiku-5-5  1M       128K     yes       yes\n")
-                == .signedOut)
+                == .signedIn)
         #expect(AgentCLI.pi.classify(exitCode: 0, output: "No models available. Use /login or set an API key environment variable.\n")
                 == .signedOut)
         #expect(AgentCLI.pi.classify(exitCode: 127, output: "env: node: No such file or directory\n") == .unknown)
@@ -332,9 +351,9 @@ import Testing
         #expect(AgentCLI.claude.route == .manual("Anthropic"))
         #expect(AgentCLI.codex.route == .provider(ChatGPTPlan.providerName))
         #expect(AgentCLI.antigravity.route == .manual("Gemini"))
-        // Pi leads to any model it is signed in to except that plan (PiAgent.refusedProvider).
+        // Pi leads to any model it is signed in to.
         #expect(AgentCLI.pi.route == .provider(PiAgent.providerName))
-        #expect(AgentCLI.pi.cardLine.contains("Never a Claude plan") && AgentCLI.pi.buttonTitle == "Use Pi")
+        #expect(AgentCLI.pi.buttonTitle == "Use Pi")
         for cli in AgentCLI.allCases {
             if case .provider(let p) = cli.route { #expect(BrainLaunch.providers.contains { $0.name == p }) }
             if case .manual(let p) = cli.route { #expect(BrainLaunch.provider(named: p).keyAccount != nil) }
