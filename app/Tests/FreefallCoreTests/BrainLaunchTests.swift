@@ -14,6 +14,23 @@ import Testing
                                             "DEEPSEEK_API_KEY"])
         #expect(BrainLaunch.spec(provider: "DeepSeek", model: "") == "deepseek:deepseek-flash")
         #expect(BrainLaunch.provider(named: "Demo").keyAccount == nil)
+        // Pi: always a provider and a model, never Pi's own default (which can be a Claude plan).
+        #expect(BrainLaunch.spec(provider: "Pi", model: "") == "pi:openai-codex/gpt-6-luna")
+        #expect(BrainLaunch.spec(provider: "Pi", model: "openrouter/google/gemini-3.1-flash-lite")
+                == "pi:openrouter/google/gemini-3.1-flash-lite")
+        #expect(BrainLaunch.provider(named: "Pi").keyAccount == nil)
+    }
+
+    /// Sign-in tokens some agent CLIs read (a Claude plan's among them) never
+    /// reach the app's brain: it needs none, and the Pi and Codex it runs keep
+    /// their own sign-in. Freefall's own variables stay.
+    @Test func inheritedSignInTokensNeverReachTheBrain() {
+        let base = ["PATH": "/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN": "inherited", "ANTHROPIC_AUTH_TOKEN": "inherited",
+                    "anthropic_oauth_token": "lower", "FREEFALL_MCP_TOKEN": "own", "GH_TOKEN": "other"]
+        let env = BrainLaunch.childEnvironment(base: base, keys: [:])
+        #expect(env["CLAUDE_CODE_OAUTH_TOKEN"] == nil && env["ANTHROPIC_AUTH_TOKEN"] == nil && env["anthropic_oauth_token"] == nil)
+        #expect(env["FREEFALL_MCP_TOKEN"] == "own" && env["GH_TOKEN"] == "other" && env["PATH"] == "/usr/bin")
+        #expect(env["FREEFALL_APP_KEYS"] == "")
     }
 
     @Test func brainGetsTheSelectedProvidersKeyNotEveryKey() {

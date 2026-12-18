@@ -107,3 +107,16 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     #expect(s.checkReadiness(for: .typed) == nil)
     #expect(recorded().count == 1)
 }
+
+/// Pi needs no key in Freefall (it keeps its own sign-in): the status says so,
+/// and no missing key is reported for `freefall-client doctor`.
+@MainActor @Test func piNeedsNoKeyInTheStatus() {
+    let (s, recorded) = readinessState(.init(screenRecording: true, accessibility: true, microphone: .allowed))
+    s.provider = PiAgent.providerName
+    s.model = PiAgent.defaultModel
+    s.ask("scroll down")
+    let status = recorded().last
+    #expect(status?.provider == "Pi" && status?.modelKey == "not-needed")
+    #expect(status?.problems == [])
+    #expect(s.missingKey == nil)
+}

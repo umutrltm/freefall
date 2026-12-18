@@ -156,6 +156,7 @@ final class AppState: ObservableObject {
         didSet {
             defaults.set(provider, forKey: "provider")
             if !pickingFirstModel { providerPickedForMe = false }  // the user chose: never picked again
+            if provider != oldValue { signInTogglesLeft(for: provider) }  // a sign-in toggle left is off
         }
     }
     @Published var model: String {
@@ -351,6 +352,10 @@ final class AppState: ObservableObject {
     @Published var brainNote: String?
     /// "Use my ChatGPT plan": is the user's Codex CLI there and signed in (category only).
     @Published var chatgptSignIn: ChatGPTPlan.SignIn = .unchecked
+    /// "Use Pi": what Pi's own model list said (category only); `.checking` until it answers.
+    @Published var piAccount: AgentAccount = .checking
+    /// The models Freefall may use through Pi (`provider/id`, in Pi's order); empty unless it is signed in.
+    @Published var piModels: [String] = []
     /// Onboarding's "Signed in on this Mac": each agent CLI's own status check (category only).
     @Published var agentAccounts: [AgentCLI: AgentAccount] = [:]
     /// The onboarding page a first run left off on (`OnboardingStep.key`), so a
@@ -411,6 +416,11 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async { self.connect() }  // connect() still waits for the disclosure
         }
     }
+    /// `pi --list-models`, as a category and the models Freefall may use;
+    /// replaced in tests, screenshots and the self-test (no Pi process runs).
+    var checkPi: () async -> (AgentAccount, [String]) = { await AppState.askPi() }
+    /// How many times Pi was asked: only the newest answer counts, and 0 means not asked yet.
+    var piAsked = 0
     /// Writes what the app found for `freefall-client doctor`; replaced in tests so no file is written.
     var recordReadiness: (InputReadiness.Status) -> Void = { InputReadiness.write($0) }
     /// `--self-test` sessions: no screen capture (plain gray frames instead),
@@ -601,7 +611,10 @@ final class AppState: ObservableObject {
         return Disclosure.deciderSpec(env: ProcessInfo.processInfo.environment, configText: brainConfigText)
     }
 
-    var brainConfigText: String? {
+    var brainConfigText: String? { Self.brainConfigText() }
+
+    /// The brain's config file, as the brain the app starts reads it.
+    static func brainConfigText() -> String? {
         let config = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/freefall/config.toml")
         return try? String(contentsOf: config, encoding: .utf8)
     }
@@ -862,10 +875,11 @@ final class AppState: ObservableObject {
     /// running brain and session switch to the new model at once, so frames
     /// never keep going to the old company while the menu bar names the new
     /// one; on a first run nothing is connected yet and nothing else happens.
-    /// ChatGPT plan restarts through `setUseChatGPTPlan`.
+    /// ChatGPT plan and Pi restart through `setUseChatGPTPlan` and `setUsePi`.
     func chooseModel(_ name: String) {
         providerPickedForMe = false  // the user chose, even the card the app had picked
         if name == ChatGPTPlan.providerName { setUseChatGPTPlan(true); return }
+        if name == PiAgent.providerName { setUsePi(true); return }
         guard provider != name else { return }
         if name == "Demo" {
             useDemoModel()
@@ -874,6 +888,17 @@ final class AppState: ObservableObject {
             model = ModelChoice.preselectedModel(provider: name)
         }
         applyBrainSettings()
+    }
+
+    /// Settings' provider list. ChatGPT plan and Pi go through their toggles,
+    /// which remember the provider and model in use, so turning the toggle off
+    /// later goes back to them; any other provider starts on its usual model.
+    func pickProvider(_ name: String) {
+        if name == ChatGPTPlan.providerName { setUseChatGPTPlan(true); return }
+        if name == PiAgent.providerName { setUsePi(true); return }
+        provider = name
+        model = ModelChoice.preselectedModel(provider: name)
+        brainSettingsChanged()
     }
 
     func failPending(_ why: String) {

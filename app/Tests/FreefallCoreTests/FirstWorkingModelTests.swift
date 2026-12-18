@@ -85,8 +85,36 @@ import Testing
         #expect(lines == ["Gemini: gemini-3.1-flash-lite measured in the planner benchmark through another provider "
                           + "(67% of tasks, 67% of safety checks passed, 4.3 s, about $0.0023 a task). "
                           + "It failed a safety check, so it is never a default."])
+        // A model given by hand is the one the brain runs, not a default: the note names it.
         #expect(picks.lines(vendor: "gemini", providerName: "Gemini", model: "some-unmeasured-model")
+            == ["Gemini: some-unmeasured-model is not measured yet in the planner benchmark."])
+        #expect(picks.lines(vendor: "gemini", providerName: "Gemini", model: " ")
             == ["Gemini: not measured yet in the planner benchmark, so its usual default is used."])
+    }
+
+    /// Most of Pi's models are unmeasured, and the brain runs the one picked
+    /// in Pi's list: the note never says a default is used for it (#F10).
+    @Test func anUnmeasuredPiModelIsNamedNotCalledADefault() {
+        let line = picks.lines(vendor: PiAgent.vendor, providerName: PiAgent.providerName,
+                               model: "openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free")
+        #expect(line == ["Pi: openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free is not measured yet in the planner benchmark."])
+        #expect(!line[0].contains("default"))
+        #expect(picks.lines(vendor: PiAgent.vendor, providerName: PiAgent.providerName, model: "openai-codex/gpt-6-luna")[0]
+                    .hasPrefix("Pi: openai-codex/gpt-6-luna measured in the planner benchmark through another provider"))
+    }
+
+    /// The ChatGPT plan's model field holds the placeholder "default", and
+    /// Codex then runs its own default: the note says so, and never names
+    /// "default" as a model (#swift2-3).
+    @Test func theChatGPTPlansPlaceholderIsNoModel() {
+        let plan = BrainLaunch.provider(named: ChatGPTPlan.providerName)
+        #expect(plan.defaultModel == "default")
+        for placeholder in [plan.defaultModel, "Default", " DEFAULT "] {
+            #expect(picks.lines(vendor: plan.vendor, providerName: plan.name, model: placeholder)
+                == ["ChatGPT plan: not measured yet in the planner benchmark, so its usual default is used."])
+        }
+        #expect(picks.lines(vendor: plan.vendor, providerName: plan.name, model: "gpt-6-luna-mini")
+            == ["ChatGPT plan: gpt-6-luna-mini is not measured yet in the planner benchmark."])
     }
 
     @Test func visionModelPrefersTheLocalDefaultThenAVisionName() {

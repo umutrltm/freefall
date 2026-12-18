@@ -287,3 +287,41 @@ def test_chat_text_from_a_failed_codex_attempt_is_dropped():
 
     text, _ = _codex(turn)
     assert text == 'click 1 1\ndone "ok"\n'
+
+
+# ------------------------------------------------------------------ Pi retries
+
+
+def test_a_pi_retry_never_runs_the_failed_attempts_lines_twice():
+    """Pi retries a failed reply itself and does not take back the text it
+    already sent. The turn fails at once instead (the brain's own retry
+    decides), and text from a retry that started anyway is never passed on."""
+    from test_chatgpt_provider import MSGS
+    from test_pi_provider import delta, reply, run_memory
+
+    from freefall.providers.base import ProviderError
+
+    async def turn(t):
+        for ev in (
+            reply("message_start", "pending"),
+            delta("click 1 1\n"),
+            reply("message_end", "error", errorMessage="429: rate limited"),
+            {"type": "agent_end", "willRetry": True},
+            {"type": "auto_retry_start", "attempt": 1, "errorMessage": "429: rate limited"},
+            reply("message_start", "pending"),
+            delta("click 1 1\n"),
+            reply("message_end", "stop"),
+            {"type": "agent_settled", "aborted": False},
+        ):
+            await t.from_pi.put(ev)
+
+    async def consume(p):
+        g, text = StreamGuard(), []
+        with pytest.raises(ProviderError) as caught:
+            async for chunk in p.stream(MSGS):
+                text.append(g.feed(chunk))
+        return "".join(text), caught.value
+
+    sent, (text, error) = run_memory(turn, consume)
+    assert text == "click 1 1\n" and error.status == 429
+    assert {"type": "abort_retry"} in sent

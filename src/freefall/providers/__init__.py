@@ -32,6 +32,7 @@ VENDORS: dict[str, str] = {
     "vllm": "openai_compatible",
     "chatgpt": "chatgpt",
     "codex": "chatgpt",
+    "pi": "pi",
     "fake": "fake",
 }
 
@@ -60,8 +61,19 @@ def get_provider(spec: str, config: Config | None = None) -> Provider:
     mod_name = VENDORS.get(vendor)
     if mod_name is None:
         raise ConfigError(f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}")
-    if not model and vendor not in ("fake", "chatgpt", "codex"):  # chatgpt: = Codex's default model
+    # chatgpt: = Codex's default model. pi: never has a default; its stream()
+    # says so in plain words (a ConfigError here reaches the app only as
+    # "Invalid event or busy session").
+    if not model and vendor not in ("fake", "chatgpt", "codex", "pi"):
         raise ConfigError(f"provider spec {spec!r} needs a model, e.g. {vendor}:<model>")
+    if vendor == "pi":
+        # The raw text after the first ":", as config.pi_recipient, the app
+        # (Disclosure.piCompany) and the Linux client (disclosure.rs) read it
+        # when they name who gets the screen: Pi trims only the ASCII blanks
+        # they trim (pi.bare_model). split_spec's wider strip would drop a
+        # control character they keep, and Pi could then run a provider they
+        # name by another id.
+        model = spec.partition(":")[2]
     try:
         module = importlib.import_module(f"{__name__}.{mod_name}")
     except ModuleNotFoundError as exc:

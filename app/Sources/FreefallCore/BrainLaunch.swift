@@ -55,6 +55,8 @@ public enum BrainLaunch {
                  defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
                  defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
+        Provider(name: PiAgent.providerName, vendor: PiAgent.vendor, keyAccount: nil,
+                 defaultModel: PiAgent.defaultModel, keyHint: "Uses your own Pi CLI and its sign-ins (pi, then /login), no API key"),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]
@@ -81,10 +83,13 @@ public enum BrainLaunch {
 
     /// A model API key the app's own environment may carry (exported in a
     /// shell the app was opened from, or set with launchctl): any `*_API_KEY`
-    /// and every Keychain account name, in any case (public #1220).
+    /// and every Keychain account name, in any case (public #1220). Also the
+    /// sign-in tokens agent CLIs read (`*_OAUTH_TOKEN`, `*_AUTH_TOKEN`, such as
+    /// a Claude plan's): the brain needs none, and the Pi and Codex it runs
+    /// keep their own sign-in.
     static func isInheritedAPIKeyEnv(_ name: String) -> Bool {
         let upper = name.uppercased()
-        return upper.hasSuffix("_API_KEY") || keyAccounts.contains(upper)
+        return ["_API_KEY", "_OAUTH_TOKEN", "_AUTH_TOKEN"].contains { upper.hasSuffix($0) } || keyAccounts.contains(upper)
     }
 
     /// Environment for the brain the app starts: the app's own environment
@@ -289,9 +294,26 @@ public enum BrainLaunch {
 
     /// "OpenRouter" + "google/gemini-3.1-flash-lite" -> "openrouter:google/gemini-3.1-flash-lite".
     public static func spec(provider name: String, model: String) -> String {
+        "\(provider(named: name).vendor):\(launchModel(provider: name, model: model))"
+    }
+
+    /// The model the brain gets for what the model field holds: trimmed, and
+    /// the provider's default when empty. A Pi model is trimmed of ASCII
+    /// blanks only, as the brain trims it (any other character is part of
+    /// the model text Pi gets, and the namers read it as it is), and loses one
+    /// pasted `pi:` (`pi:openai-codex/gpt-6-luna`, as the README and the
+    /// brain's errors write a model). The brain drops exactly one `pi:` from
+    /// the model text it gets as well. So a field of `pi:pi:openai-codex/x`
+    /// launches spec `pi:pi:openai-codex/x`, which the brain runs as
+    /// `openai-codex/x` and every namer names "OpenAI"; one more pasted prefix
+    /// leaves the provider id `pi:openai-codex`, which is not valid: the brain
+    /// refuses it and the namers name it by that id.
+    public static func launchModel(provider name: String, model: String) -> String {
         let p = provider(named: name)
-        let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(p.vendor):\(m.isEmpty ? p.defaultModel : m)"
+        let pi = p.vendor == PiAgent.vendor
+        let m = model.trimmingCharacters(in: pi ? PiAgent.spaces : .whitespacesAndNewlines)
+        if m.isEmpty { return p.defaultModel }
+        return pi ? PiAgent.withoutSpecPrefix(m) : m
     }
 
     /// An absolute WebSocket endpoint from the app's Brain settings.

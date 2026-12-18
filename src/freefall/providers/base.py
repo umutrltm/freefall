@@ -63,7 +63,13 @@ class ProviderError(RuntimeError):
     configured keys and token shapes (`freefall.redact`) as a backstop;
     adapters should still never put a key in it."""
 
-    def __init__(self, *args: object, status: int | None = None, retry_after: float | None = None) -> None:
+    def __init__(
+        self,
+        *args: object,
+        status: int | None = None,
+        retry_after: float | None = None,
+        key_in_freefall: bool = True,
+    ) -> None:
         from ..redact import redact
 
         super().__init__(*(redact(a) if isinstance(a, str) else a for a in args))
@@ -71,6 +77,9 @@ class ProviderError(RuntimeError):
         # seconds, when there was one (blip_delay and next_step read them).
         self.status = status
         self.retry_after = retry_after
+        # False when the provider's key or sign-in lives in another program
+        # (the Pi CLI): a refusal then never asks to re-enter a key in Freefall.
+        self.key_in_freefall = key_in_freefall
 
 
 # A model blip: the server was busy or failed, or the connection did. Planning
@@ -135,7 +144,7 @@ def next_step(exc: BaseException) -> str | None:
     """What the user can do about a failed model call, in one sentence."""
     for e in _chain(exc):
         status = _status(e)
-        if status in (401, 403):
+        if status in (401, 403) and getattr(e, "key_in_freefall", True):
             return "Re-enter the key in Settings > Models (or check the key variable for the command line)."
         if status == 429:
             return "Wait a minute or pick another model."

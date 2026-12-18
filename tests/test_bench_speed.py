@@ -57,6 +57,7 @@ def args(tmp_path, **kw):
         scratch=str(tmp_path),
         planner="fake",
         codex_start_ms=0,
+        pi_start_ms=0,
         busy_screen=False,
         busy_ms=250,
     )
@@ -163,6 +164,22 @@ def test_codex_stub_planner_runs_a_task_with_its_start_up_delay(bench, tmp_path,
     a = args(tmp_path, scenario="search", planner="codex-stub", codex_start_ms=400)
     (run,) = asyncio.run(bench.main_async(a))["search"]
     assert run["ok"] and run["planner_turns"] == 1, run
+    assert run["action_ms"] > run["endpoint_ms"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no Pi is trusted on Windows yet")
+def test_pi_stub_planner_runs_a_task_with_its_start_up_delay(bench, tmp_path, monkeypatch):
+    """--planner pi-stub: the pi: provider on tests/pi_stub.py, a fresh Pi per
+    run that takes --pi-start-ms to answer; the screenshot is counted where Pi
+    takes it."""
+    monkeypatch.setattr(os, "environ", os.environ.copy())
+    from freefall.server import dispatch, session
+
+    monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
+    monkeypatch.setattr(session, "make_stt", session.make_stt)
+    a = args(tmp_path, scenario="search", planner="pi-stub", pi_start_ms=300)
+    (run,) = asyncio.run(bench.main_async(a))["search"]
+    assert run["ok"] and run["planner_turns"] == 1 and run["planner_frames"] >= 1, run
     assert run["action_ms"] > run["endpoint_ms"]
 
 

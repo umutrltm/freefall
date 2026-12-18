@@ -33,6 +33,13 @@ on one side and not here fails the tests.
 
 `make test-protocol` runs all four.
 
+## Shared Pi cases
+
+Not part of the wire contract: two case lists that keep the brain and both clients in step on the Pi route (`pi:<provider>/<model id>`). Each side's tests read the file itself, so none keeps its own copy.
+
+- `pi-disclosure-cases.json`: who receives the screen for each `pi:` planner spec. The brain (`config.pi_recipient`), the Swift client (`Disclosure.piCompany`, checked by `DisclosureTests`) and the Rust clients (`clients/core/src/disclosure.rs` and its tests) give exactly these names.
+- `pi-error-cases.json`: each Pi failure as the app shows it, with its short label, and a few failures of other providers that must never get Pi's advice. The brain writes these texts (`tests/test_pi_provider.py`; for a busy or failing server, its planner loop puts the next step first) and the Swift client's `CompanionNotice` gives these labels (`CompanionNoticeTests`).
+
 ## Changing the protocol
 
 1. Edit the schema first, with an example for any new payload.

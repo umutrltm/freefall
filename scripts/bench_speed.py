@@ -72,8 +72,8 @@ BANNER = (0, H - 96, W, H)  # --busy-screen: an animated banner, not in the acce
 
 # Frames handed to a model in this process (the planner, and the decider for
 # risk, completion and stale-plan questions): what a cloud model would be
-# sent. Counted where the fake model, the fake decider and Codex take their
-# images (count_model_frames), so the brain itself is unchanged.
+# sent. Counted where the fake model, the fake decider, Codex and Pi take
+# their images (count_model_frames), so the brain itself is unchanged.
 MODEL_FRAMES = {"planner": 0, "decider": 0}
 
 
@@ -82,10 +82,12 @@ def count_model_frames():
     from freefall.decide.fake import FakeDecider
     from freefall.providers.chatgpt import ChatGPTProvider
     from freefall.providers.fake import FakeProvider
+    from freefall.providers.pi import PiProvider
 
-    saved = [(FakeProvider, "stream", FakeProvider.stream), (ChatGPTProvider, "stream", ChatGPTProvider.stream)]
+    planners = (FakeProvider, ChatGPTProvider, PiProvider)
+    saved = [(cls, "stream", cls.stream) for cls in planners]
     saved.append((FakeDecider, "decide", FakeDecider.decide))
-    for cls, _, orig in saved[:2]:
+    for cls, _, orig in saved[: len(planners)]:
 
         def stream(self, messages, *, images=(), _orig=orig, **kw):
             MODEL_FRAMES["planner"] += len(images)
@@ -397,6 +399,28 @@ def make_codex_stub(folder: Path) -> tuple[Path, Path]:
     return exe, settings
 
 
+# The model the pi-stub planner asks Pi for (one tests/pi_stub.py knows).
+PI_STUB_SPEC = "pi:openai-codex/gpt-6-luna"
+
+
+def make_pi_stub(folder: Path) -> tuple[Path, Path]:
+    """A `pi` executable that is tests/pi_stub.py (no model, no network), and
+    the settings file it loads: Freefall gives Pi a trimmed environment.
+    PI_STUB_START_MS delays RPC mode before it answers: a cold start."""
+    folder.mkdir(parents=True, exist_ok=True)
+    settings = folder / "settings.json"
+    settings.write_text("{}")
+    exe = folder / "pi"
+    exe.write_text(
+        f"#!{sys.executable}\nimport json, os, runpy\n"
+        f"os.environ.update(json.load(open({str(settings)!r}, encoding='utf-8')))\n"
+        f"runpy.run_path({str(ROOT / 'tests' / 'pi_stub.py')!r}, run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    exe.chmod(0o755)
+    return exe, settings
+
+
 async def one_run(port: int, sc: Scenario, pcm: bytes, speech_end_s: float, args, rng: random.Random) -> dict:
     from websockets.asyncio.client import connect
     from websockets.exceptions import ConnectionClosed
@@ -622,10 +646,13 @@ async def _run_all(args) -> dict:
     stt_holder: dict = {}
     session_mod.make_stt = lambda spec, cfg: stt_holder["stt"]  # the stand-in, for this process only
     overrides = {"provider": "fake:scripted", "decider": "fake", "runs_dir": str(runs_dir), "stt": "fake:"}
-    codex_settings = None
+    codex_settings = pi_settings = None
     if args.planner == "codex-stub":
         exe, codex_settings = make_codex_stub(scratch / "codex-stub")
         overrides.update(provider="chatgpt:", codex_bin=str(exe), data_dir=str(scratch / "codex-stub" / "data"))
+    if args.planner == "pi-stub":
+        exe, pi_settings = make_pi_stub(scratch / "pi-stub")
+        overrides.update(provider=PI_STUB_SPEC, pi_bin=str(exe), data_dir=str(scratch / "pi-stub" / "data"))
     cfg = load_config(None, overrides)
     cfg.log_sessions = True
     hub = Hub(cfg)
@@ -638,12 +665,16 @@ async def _run_all(args) -> dict:
             speech_end_s = last_voiced_s(pcm_clean)
             script = scratch / f"speed-script-{args.label}-{name}.txt"
             script.write_text(sc.script)
+            turns = [[ln for ln in t.splitlines() if ln.strip()] for t in sc.script.split("---")]
             if codex_settings is not None:
-                turns = [[ln for ln in t.splitlines() if ln.strip()] for t in sc.script.split("---")]
                 codex_settings.write_text(
                     json.dumps(
                         {"CODEX_STUB_LINES": json.dumps(turns), "BENCH_CODEX_START_MS": str(args.codex_start_ms)}
                     )
+                )
+            if pi_settings is not None:
+                pi_settings.write_text(
+                    json.dumps({"PI_STUB_LINES": json.dumps(turns), "PI_STUB_START_MS": str(args.pi_start_ms)})
                 )
             runs = []
             for i in range(1, args.runs + 1):
@@ -663,10 +694,11 @@ async def _run_all(args) -> dict:
                 await asyncio.sleep(0.2)  # let the session close its log
                 r["planner_frames"], r["decider_frames"] = MODEL_FRAMES["planner"], MODEL_FRAMES["decider"]
                 r["model_frames"] = r["planner_frames"] + r["decider_frames"]
-                if codex_settings is not None:
-                    from freefall.providers import chatgpt
+                if codex_settings is not None or pi_settings is not None:
+                    from freefall.providers import chatgpt, pi
 
                     await chatgpt.close_all()  # every run starts like a fresh app launch
+                    await pi.close_all()
                 events = []
                 for p in sorted(set(runs_dir.glob("*.jsonl")) - before):
                     events += [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
@@ -762,12 +794,14 @@ def main() -> int:
     ap.add_argument("--scratch", default=str(ROOT / ".scratch" / "perf"))
     ap.add_argument(
         "--planner",
-        choices=["fake", "codex-stub"],
+        choices=["fake", "codex-stub", "pi-stub"],
         default="fake",
         help="fake: fake:scripted with --ttft-ms; codex-stub: the chatgpt: provider on tests/codex_stub.py, "
-        "a fresh app-server every run that takes --codex-start-ms to start",
+        "a fresh app-server every run that takes --codex-start-ms to start; pi-stub: the pi: provider on "
+        "tests/pi_stub.py, a fresh Pi every run that takes --pi-start-ms to start",
     )
     ap.add_argument("--codex-start-ms", type=float, default=1500, help="injected app-server start-up (codex-stub)")
+    ap.add_argument("--pi-start-ms", type=float, default=250, help="injected Pi start-up (pi-stub)")
     ap.add_argument(
         "--replay",
         action="store_true",
@@ -801,6 +835,8 @@ def main() -> int:
         + (
             f"planner codex-stub (app-server start {args.codex_start_ms:.0f} ms, fresh each run), "
             if args.planner == "codex-stub"
+            else f"planner pi-stub (Pi start {args.pi_start_ms:.0f} ms, fresh each run), "
+            if args.planner == "pi-stub"
             else f"ttft {args.ttft_ms:.0f} ms, "
         )
         + f"stt {args.stt_ms:.0f} ms, decision {args.decide_ms:.0f} ms, "

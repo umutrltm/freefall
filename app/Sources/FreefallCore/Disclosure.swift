@@ -19,38 +19,90 @@ public enum Disclosure {
         case "vercel": return "Vercel"
         case "groq": return "Groq"  // speech-to-text
         case "jev", "typesafe": return "TypeSafe"  // the Jev safety check
+        // Pi sends to the company behind the Pi model's provider (`piCompany`),
+        // which the vendor alone cannot tell; never "stays on this Mac".
+        case PiAgent.vendor: return unknownPiCompany
         default: return nil
         }
     }
 
-    /// The company behind a routed model id (`google/gemini-3.1-flash-lite`
-    /// on OpenRouter -> Google); nil when the prefix is unknown.
+    /// A Pi model with no provider or no model id: the brain refuses it, but
+    /// a Pi planner is never taken to stay on this Mac.
+    public static let unknownPiCompany = "the company your Pi model uses"
+
+    /// Who receives the screen for a Pi model (`provider/id`, what follows
+    /// `pi:`; a pasted `pi:` is dropped once): the company behind Pi's
+    /// provider, plus the model's company for a provider that serves other
+    /// companies' models, as for OpenRouter ("OpenRouter (Google model)").
+    /// That company comes from the model id's first segment
+    /// (`openrouter/google/...`), else from its family for a gateway whose ids
+    /// carry no vendor (`github-copilot/claude-sonnet-4.5` -> "GitHub
+    /// (Anthropic model)"). Never "Pi", which only runs on this Mac, and never
+    /// nil: an unknown provider is named by its id. A thinking level (`:low`)
+    /// never changes the name. protocol/pi-disclosure-cases.json holds the
+    /// cases the brain and the Linux client name the same way.
+    public static func piCompany(model: String) -> String {
+        guard let (provider, id) = PiAgent.providerAndModel(model) else { return unknownPiCompany }
+        guard let known = PiAgent.companies[provider] else { return provider }
+        guard known.routes, let routed = modelCompany(id) ?? familyCompany(id), routed != known.name else { return known.name }
+        return "\(known.name) (\(routed) model)"
+    }
+
+    /// The company behind a routed model id: its first segment, before the
+    /// first "/" (`google/gemini-3.1-flash-lite` on OpenRouter -> Google), with
+    /// OpenRouter's latest-alias `~` dropped (`~anthropic/...` -> Anthropic).
+    /// Nil without a "/" or for a segment this table does not know.
     public static func modelCompany(_ model: String) -> String? {
-        guard let prefix = model.split(separator: "/").first, model.contains("/") else { return nil }
-        switch prefix.lowercased() {
-        case "google": return "Google"
-        case "openai": return "OpenAI"
-        case "anthropic": return "Anthropic"
-        case "meta-llama", "meta": return "Meta"
-        case "mistralai", "mistral": return "Mistral"
-        case "qwen": return "Alibaba Cloud"
-        case "x-ai", "xai": return "xAI"
-        case "deepseek": return "DeepSeek"
-        case "moonshotai": return "Moonshot AI"
-        case "z-ai": return "Zhipu AI"
-        case "amazon": return "Amazon"
-        case "microsoft": return "Microsoft"
-        case "cohere": return "Cohere"
-        default: return nil
+        guard let slash = model.unicodeScalars.firstIndex(of: "/") else { return nil }
+        return modelCompanies[String(Substring(model.unicodeScalars[..<slash])).drop { $0 == "~" }.lowercased()]
+    }
+
+    /// The first segments of routed model ids, and the company each names.
+    static let modelCompanies: [String: String] = [
+        "google": "Google", "openai": "OpenAI", "anthropic": "Anthropic", "meta-llama": "Meta", "meta": "Meta",
+        "mistralai": "Mistral", "mistral": "Mistral", "qwen": "Alibaba Cloud", "x-ai": "xAI", "xai": "xAI",
+        "deepseek": "DeepSeek", "moonshotai": "Moonshot AI", "z-ai": "Zhipu AI", "amazon": "Amazon",
+        "microsoft": "Microsoft", "cohere": "Cohere",
+        // Vercel AI Gateway's own prefixes for Qwen, GLM and Grok.
+        "alibaba": "Alibaba Cloud", "zai": "Zhipu AI", "spacexai": "xAI",
+    ]
+
+    /// The maker a model id's family names, for a gateway whose ids carry no
+    /// vendor (GitHub Copilot's `claude-sonnet-4.5`, Cloudflare's `gpt-4.1`,
+    /// Bedrock's `anthropic.claude-...`). The first rule that matches wins;
+    /// nil when none does, and then only the gateway is named.
+    public static func familyCompany(_ model: String) -> String? {
+        let s = model.lowercased()
+        func has(_ part: String) -> Bool { s.range(of: part, options: .literal) != nil }
+        // The id's words: what lies between "/", ".", ":", "_" and "-".
+        let words = s.unicodeScalars.split { "/.:_-".unicodeScalars.contains($0) }.map { String(Substring($0)) }
+        func openAIWord(_ w: String) -> Bool {
+            let c = Array(w.unicodeScalars)  // o1 to o9: OpenAI's reasoning models
+            return ["gpt", "chatgpt", "codex"].contains(w) || (c.count == 2 && c[0] == "o" && ("1"..."9").contains(c[1]))
         }
+        if has("claude") { return "Anthropic" }
+        if has("gemini") || has("gemma") { return "Google" }
+        if has("grok") { return "xAI" }
+        if words.contains(where: openAIWord) { return "OpenAI" }
+        if has("llama") { return "Meta" }
+        if ["mistral", "mixtral", "codestral", "devstral", "magistral", "pixtral", "ministral"].contains(where: has) {
+            return "Mistral"
+        }
+        if has("deepseek") { return "DeepSeek" }
+        if has("qwen") { return "Alibaba Cloud" }
+        if has("kimi") { return "Moonshot AI" }
+        if words.contains("glm") { return "Zhipu AI" }
+        return nil
     }
 
     /// The planner's recipient as people read it: "OpenAI", or for a router
-    /// that passes the request on, "OpenRouter (Google model)".
+    /// that passes the request on, "OpenRouter (Google model)". It is the name
+    /// `recipient(spec:)` gives the spec the brain the app starts gets
+    /// (`BrainLaunch.spec`: an empty model is the provider's default model,
+    /// and a Pi model loses a pasted `pi:`), so a brain the app started never
+    /// looks like a new company and never makes the app ask again.
     public static func plannerName(provider: String, model: String?) -> String? {
-        guard let company = company(vendor: BrainLaunch.provider(named: provider).vendor) else { return nil }
-        guard let model, let routed = modelCompany(model), routed != company else { return company }
-        return "\(company) (\(routed) model)"
+        recipient(spec: BrainLaunch.spec(provider: provider, model: model ?? ""))
     }
 
     /// Brain specs that send nothing anywhere: the offline safety checks, the
@@ -75,19 +127,45 @@ public enum Disclosure {
     /// list does not know is named by its own id, never left out.
     /// `baseURL`: a self-hosted vendor's address as the brain reads it.
     public static func recipient(spec: String?, baseURL: (String) -> String? = { _ in nil }) -> String? {
-        guard let raw = spec?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
-        if raw == unknownSpeechSpec { return "an unknown speech-to-text service" }
-        let parts = raw.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-        let vendor = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
-        let rest = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+        guard let spec, !spec.trimmingCharacters(in: specBlanks).isEmpty else { return nil }
+        if spec.trimmingCharacters(in: specBlanks) == unknownSpeechSpec { return "an unknown speech-to-text service" }
+        let (vendor, raw) = vendorAndRest(spec)
+        // pi:<provider>/<model id>[:<thinking>]: the text after the ":" as the
+        // brain hands it to Pi, untrimmed; piCompany trims only ASCII blanks.
+        if vendor == PiAgent.vendor { return piCompany(model: raw) }
+        // structured:<provider spec>: that spec, split the same way.
+        if vendor == "structured" { return recipient(spec: raw, baseURL: baseURL) }
+        let rest = raw.trimmingCharacters(in: specBlanks)
         if offlineSpecs.contains(vendor) { return nil }
-        if vendor == "structured" { return recipient(spec: rest, baseURL: baseURL) }  // structured:<provider spec>
         if vendor == "jev" || vendor == "typesafe", rest.lowercased().hasPrefix("openrouter:") { return "OpenRouter" }
         if let label = selfHosted[vendor] { return remoteServer(baseURL: baseURL(vendor), label: label) }
         guard let company = company(vendor: vendor) else { return vendor }
         if let routed = modelCompany(rest), routed != company { return "\(company) (\(routed) model)" }
         return company
     }
+
+    /// `openrouter:google/x` -> ("openrouter", "google/x"), as the brain's
+    /// `split_spec` reads a spec: split at the first ":" code point (a ":"
+    /// and a combining mark after it are one Character, but still two code
+    /// points), the vendor lowercased without the blanks around it, and the
+    /// rest as written (each vendor trims it as the brain does). No ":":
+    /// all of it is the vendor.
+    static func vendorAndRest(_ spec: String) -> (vendor: String, rest: String) {
+        let scalars = spec.unicodeScalars
+        guard let colon = scalars.firstIndex(of: ":") else {
+            return (spec.trimmingCharacters(in: specBlanks).lowercased(), "")
+        }
+        return (String(Substring(scalars[..<colon])).trimmingCharacters(in: specBlanks).lowercased(),
+                String(Substring(scalars[scalars.index(after: colon)...])))
+    }
+
+    /// The blanks the brain strips around a spec's vendor and rest (Python's
+    /// `str.strip()`: Unicode White_Space and U+001C to U+001F). Not U+200B,
+    /// which Foundation's whitespace sets hold and the brain keeps.
+    static let specBlanks = CharacterSet(charactersIn: "\u{1C}"..."\u{20}")
+        .union(CharacterSet(charactersIn: "\u{9}"..."\u{D}"))
+        .union(CharacterSet(charactersIn: "\u{2000}"..."\u{200A}"))
+        .union(CharacterSet(charactersIn: "\u{85}\u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}"))
 
     /// Who receives data while Freefall runs: the planner's company (with the
     /// model's company when a router forwards it), the Live model's (pass it
@@ -134,18 +212,18 @@ public enum Disclosure {
     /// config) sends the proposed action, the task and the newest frame to.
     /// nil for the offline and self-hosted checkers, and for OpenAI Decisions
     /// (the default): it runs only with the OpenAI key, which already names
-    /// OpenAI. `structured:<provider>` is named by that provider's company.
+    /// OpenAI. `structured:<provider>` is named by that provider's company
+    /// (`structured:pi:<model>` by the Pi model's, as `piCompany` names it).
     public static func deciderCompany(_ spec: String?) -> String? {
-        guard let spec = spec?.trimmingCharacters(in: .whitespacesAndNewlines), !spec.isEmpty else { return nil }
-        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
-        let vendor = parts[0].lowercased()
-        let rest = parts.count > 1 ? parts[1] : ""
+        guard let spec, !spec.trimmingCharacters(in: specBlanks).isEmpty else { return nil }
+        let (vendor, rest) = vendorAndRest(spec)  // split as `recipient(spec:)` splits it
         switch vendor {
         case "gemini-decision", "gemini": return "Google"  // gemini:gemini-decision-2 too
-        case "jev", "typesafe": return rest.hasPrefix("openrouter:") ? "OpenRouter" : "TypeSafe"
+        case "jev", "typesafe": return rest.trimmingCharacters(in: specBlanks).hasPrefix("openrouter:") ? "OpenRouter" : "TypeSafe"
         case "structured":
-            guard let inner = rest.split(separator: ":").first else { return nil }
-            return inner.lowercased() == "openai" ? nil : company(vendor: String(inner))
+            let (inner, model) = vendorAndRest(rest)
+            if inner == PiAgent.vendor { return piCompany(model: model) }  // untrimmed, as for `pi:` itself
+            return inner == "openai" ? nil : company(vendor: inner)
         default: return nil  // local, heuristic, none, fake, nemotron, openai and its aliases
         }
     }

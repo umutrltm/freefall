@@ -173,11 +173,7 @@ struct SettingsView: View {
             }
             LabeledContent("Provider and model") {
                 HStack {
-                    Picker("", selection: Binding(get: { state.provider }, set: { name in
-                        state.provider = name
-                        state.model = ModelChoice.preselectedModel(provider: name)
-                        state.brainSettingsChanged()
-                    })) {
+                    Picker("", selection: Binding(get: { state.provider }, set: { state.pickProvider($0) })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
                     }.labelsHidden().frame(width: 110)
                     TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
@@ -186,6 +182,7 @@ struct SettingsView: View {
             }
             ModelPicksNote(provider: state.provider, model: state.model)
             ChatGPTPlanRow(state: state)
+            PiAgentRow(state: state)
         }
     }
 

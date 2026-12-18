@@ -145,12 +145,19 @@ public struct ModelPicks: Equatable, Sendable {
     /// local, each with its numbers and its one-line why; "not measured yet"
     /// when the benchmark has no result for it. A provider with no picks whose
     /// `model` was measured through another provider shows that result instead.
+    /// An unmeasured `model` is named: the brain runs it, not a default (most
+    /// of Pi's models are unmeasured). "default" is no model: it is the
+    /// ChatGPT plan's placeholder, and Codex then runs its own default.
     public func lines(vendor: String, providerName: String, model: String? = nil) -> [String] {
+        let model = model.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "default" ? nil : $0 }
         guard let p = providers[vendor], p.bestOverall != nil || p.bestValue != nil || p.bestLocal != nil else {
             if let model, let row = models.first(where: { Self.short($0.model) == Self.short(model) }) {
                 let unsafe = (row.safetyPct ?? 100) < 100 ? " It failed a safety check, so it is never a default." : ""
                 return ["\(providerName): \(model) measured in the planner benchmark through another provider "
                         + "(\(Self.numbers(row))).\(unsafe)"]
+            }
+            if let given = model?.trimmingCharacters(in: .whitespacesAndNewlines), !given.isEmpty {
+                return ["\(providerName): \(given) is not measured yet in the planner benchmark."]
             }
             return ["\(providerName): not measured yet in the planner benchmark, so its usual default is used."]
         }

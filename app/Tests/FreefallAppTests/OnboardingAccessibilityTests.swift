@@ -45,7 +45,8 @@ func onboardingState() -> AppState {
     let s = AppState(store: store)
     s.keyIsSaved = { _ in false }
     s.chatgptSignIn = .chatgpt  // no `codex` process in tests
-    s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing]  // no CLI runs in tests
+    s.checkPi = { (.missing, []) }  // nor `pi`
+    s.agentAccounts = [.codex: .signedIn, .claude: .missing, .antigravity: .missing, .pi: .missing]  // no CLI runs in tests
     s.speechModel = ""
     s.provider = "OpenAI"
     s.model = "gpt-6-luna"
@@ -133,14 +134,41 @@ let expectedLabels: [OnboardingStep: [String]] = [
     // Folded while an account is signed in and no key is saved: no key field yet.
     #expect(!labels.contains("OpenAI API key"))
     // Nothing signed in: the manual setup is open, with the checked key field.
-    state.agentAccounts = [.codex: .signedOut, .claude: .missing, .antigravity: .timedOut]
+    state.agentAccounts = [.codex: .signedOut, .claude: .missing, .antigravity: .timedOut, .pi: .missing]
     labels = await spoken(.agent, state).map(\.label)
     #expect(!labels.contains("Use ChatGPT"))
     #expect(labels.contains("No signed-in agent found on this Mac. Set one up below."))
     #expect(labels.contains("OpenAI API key") && labels.contains("Check and save key"))
     // A Claude sign-in leads to an Anthropic key, never to the Claude plan.
-    state.agentAccounts = [.codex: .missing, .claude: .signedIn, .antigravity: .missing]
+    state.agentAccounts = [.codex: .missing, .claude: .signedIn, .antigravity: .missing, .pi: .missing]
     labels = await spoken(.agent, state).map(\.label)
     #expect(labels.contains("Add Anthropic key"))
     #expect(!labels.contains { $0.hasPrefix("Use Claude") })
+}
+
+/// A Pi sign-in is offered like the ChatGPT plan; a Pi that is installed but
+/// not signed in gets the steps to run in Terminal (Pi signs in only there),
+/// never a button.
+@MainActor
+@Test func theAgentPageOffersPiAndNamesItsTerminalSignIn() async {
+    let state = onboardingState()
+    state.agentAccounts = [.codex: .missing, .claude: .missing, .antigravity: .missing, .pi: .signedIn]
+    var entries = await spoken(.agent, state)
+    let use = entries.first { $0.label == "Use Pi" }
+    #expect(use?.control == true && use?.hint == AgentCLI.pi.cardLine)
+    #expect(entries.first { $0.label == "Check again" }?.hint?.contains("Pi") == true)
+    #expect(!entries.contains { $0.label == OnboardingView.piSignInLine })
+    // Installed, not signed in to a model Freefall can use: the steps, as text.
+    state.agentAccounts[.pi] = .signedOut
+    entries = await spoken(.agent, state)
+    #expect(!entries.contains { $0.label == "Use Pi" })
+    #expect(entries.contains { $0.label == OnboardingView.piSignInLine && !$0.control })
+    #expect(OnboardingView.piSignInLine.contains(PiAgent.signInHint))
+    // Picked: the card says so instead of offering it again.
+    state.agentAccounts[.pi] = .signedIn
+    state.piModels = ["openrouter/google/gemini-3.1-flash-lite"]
+    state.chooseModel(PiAgent.providerName)
+    #expect(state.provider == PiAgent.providerName && state.model == "openrouter/google/gemini-3.1-flash-lite")
+    entries = await spoken(.agent, state)
+    #expect(entries.contains { $0.label == "Pi: selected" } && !entries.contains { $0.label == "Use Pi" })
 }

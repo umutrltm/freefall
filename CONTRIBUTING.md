@@ -93,8 +93,10 @@ changes, so every change goes through the same steps:
 
 1. Add `src/freefall/providers/<vendor>.py` with `create(model, config) -> Provider`.
 2. Register the vendor alias in `providers/__init__.py` (`VENDORS`).
-3. Add a key env var default in `config.py` (`DEFAULT_KEY_ENVS`) and a base URL if needed.
+3. Add a key env var default in `config.py` (`DEFAULT_KEY_ENVS`) and a base URL if needed. A provider that needs no key (a local server, or a CLI that signs in by itself like `chatgpt` and `pi`) goes in `cli._key_vendor`'s no-key set instead; `tests/test_key_vendor_aliases.py` checks every vendor.
 4. Add a mocked streaming test in `tests/test_providers.py`.
+
+Who receives the screen for a `pi:` spec is named in three places: the app (`PiAgent`, `Disclosure`), the brain (`config.py`) and the Windows and Linux clients (`clients/core/src/disclosure.rs`). A new Pi provider id goes in all three, with a case in `protocol/pi-disclosure-cases.json`, which the three test suites read.
 
 ## Adding a decider
 

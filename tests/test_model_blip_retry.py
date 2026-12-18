@@ -135,6 +135,10 @@ def test_once_per_turn_a_later_turn_may_retry_too():
 
 def test_next_steps_by_cause():
     assert next_step(ProviderError("x", status=403)).startswith("Re-enter the key")
+    # A provider whose key or sign-in another program keeps (the Pi CLI): never a key to re-enter in Freefall.
+    assert next_step(ProviderError("x", status=403, key_in_freefall=False)) is None
+    assert next_step(ProviderError("HTTP 401 from x", key_in_freefall=False)) is None
+    assert next_step(ProviderError("x", status=429, key_in_freefall=False)) == "Wait a minute or pick another model."
     assert next_step(ProviderError("x", status=429)) == "Wait a minute or pick another model."
     assert next_step(ProviderError("HTTP 500 from x: boom")) == "Try again in a minute or pick another model."
     assert next_step(httpx.ConnectTimeout("slow", request=REQ)) == "Check your connection or proxy, then try again."

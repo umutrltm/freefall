@@ -40,7 +40,6 @@ public struct CompanionNotice: Equatable, Sendable {
     public static func error(code: String, message: String) -> CompanionNotice {
         let msg = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if msg.count <= limit, !msg.isEmpty { return CompanionNotice(short: msg, full: withNextStep(msg, code: code)) }
-        let lower = msg.lowercased()
         let short: String
         switch code {
         case "timeout":
@@ -64,7 +63,7 @@ public struct CompanionNotice: Equatable, Sendable {
         case "capture_start":
             short = "Screen capture stopped"
         default:
-            short = modelProblem(lower)?.short ?? "That did not work"
+            short = modelProblem(msg)?.short ?? "That did not work"
         }
         return CompanionNotice(short: short, full: withNextStep(msg.isEmpty ? short : msg, code: code))
     }
@@ -73,13 +72,27 @@ public struct CompanionNotice: Equatable, Sendable {
     /// (providers/base.py `next_step`).
     static let keyStep = "Re-enter the key in Settings > Models."
     static let quotaStep = "Wait a minute or pick another model."
+    static let retryStep = "Try again in a minute or pick another model."  // a 5xx
     static let slowStep = "Try again, or pick a faster model."
     static let networkStep = "Check your connection or proxy, then try again."
 
-    static func modelProblem(_ lower: String) -> (short: String, step: String)? {
-        if lower.contains("401") || lower.contains("403") || lower.contains("api key") || lower.contains("unauthorized") {
+    /// What went wrong with the model call `message` reports, and what to do.
+    static func modelProblem(_ message: String) -> (short: String, step: String)? {
+        // Pi's rules only for a failed Pi model, which the brain names in every
+        // model failure ("Model call failed (pi:openai-codex/gpt-6-luna): ...").
+        // The word "pi" alone (a host pi.local, a model inflection-3-pi) is not Pi.
+        if message.contains("(pi:") { return piProblem(message) }
+        let lower = message.lowercased()
+        if hasStatus(lower, 401) || hasStatus(lower, 403) || lower.contains("api key") || lower.contains("unauthorized") {
             return ("The model refused the key", keyStep)
-        } else if lower.contains("429") || lower.contains("quota") || lower.contains("rate limit") {
+        }
+        return busySlowOrUnreachable(lower)
+    }
+
+    /// The rules for every provider after its own: a busy model, a slow one,
+    /// no connection.
+    static func busySlowOrUnreachable(_ lower: String) -> (short: String, step: String)? {
+        if hasStatus(lower, 429) || lower.contains("quota") || lower.contains("rate limit") {
             return ("The model is busy or out of quota", quotaStep)
         } else if lower.contains("timed out") || lower.contains("took longer") || lower.contains("timeout") {
             return ("The model took too long", slowStep)
@@ -89,14 +102,78 @@ public struct CompanionNotice: Equatable, Sendable {
         return nil
     }
 
-    /// The card says what to do next for a model failure, unless the brain
-    /// already did (it leads its message with the step).
+    /// An HTTP status as a whole number: "HTTP 429" and "(401)" count,
+    /// "Requested 1401", "403ms" and "gen-1740312403" do not.
+    static func hasStatus(_ lower: String, _ status: Int) -> Bool {
+        lower.range(of: "\\b\(status)\\b", options: .regularExpression) != nil
+    }
+
+    /// Pi's failures (protocol/pi-error-cases.json holds each one and its
+    /// label). A Pi label comes only from Freefall's own sentences
+    /// (src/freefall/providers/pi.py), where the reason starts: the text Pi
+    /// and its provider wrote ("Pi: 502: ...", "Pi stopped: <the last lines
+    /// Node.js printed>") is passed on as it is and can hold any word, such
+    /// as "Node.js", "not installed" or "API key". Pi keeps its own sign-in,
+    /// so no Pi failure is ever fixed with a key in Settings: after its own
+    /// sentences and the brain's step for a busy model only the busy, slow
+    /// and connection rules apply. Most own sentences already say what to
+    /// do, so their step is empty and nothing is added.
+    static func piProblem(_ message: String) -> (short: String, step: String)? {
+        let reason = piReason(message)
+        func starts(_ sentence: String, then more: String? = nil) -> Bool {
+            reason.hasPrefix(sentence) && (more.map { reason.contains($0) } ?? true)
+        }
+        if starts("Freefall does not use a Claude plan through Pi") {
+            return ("Freefall never uses a Claude plan", "")
+        } else if starts("Pi needs a model written as") {
+            return ("Pi needs a model", "")
+        } else if starts("Pi is not installed") {
+            return ("Pi is not installed", "")
+        } else if starts("Pi needs Node.js") {
+            return ("Pi needs Node.js 22.19 or later", "")
+        } else if starts("Pi is not signed in to") {
+            return ("Pi is not signed in", "")
+        } else if starts("Your ", then: "plan's usage limit is reached (from Pi)") {
+            return ("Your plan's usage limit is reached", "")
+        } else if reason.range(of: #"^Pi: \S+ refused the request \(\d{3}\)"#, options: .regularExpression) != nil {
+            // A provider that refused one request (moderation, a model the
+            // plan lacks): not a sign-in problem.
+            return ("The model refused the request", "")
+        } else if starts("Pi tried to use a tool") {
+            return ("Pi tried to use a tool", "")
+        } else if starts("The Pi model ", then: "does not take images") {
+            return ("This Pi model cannot see the screen", "")
+        } else if starts("Pi did not answer within") {
+            return ("Pi did not answer in time", slowStep)
+        } else if starts("Pi picked ", then: " instead of ") {
+            return ("Pi picked another model", "")
+        } else if starts("Pi ran out of room") {
+            return ("Pi ran out of room for this turn", "")
+        }
+        // The brain leads a busy (429) or failing (5xx) model with the step.
+        if starts(quotaStep) { return ("The model is busy or out of quota", quotaStep) }
+        if starts(retryStep) { return ("The model is busy or out of quota", retryStep) }
+        return busySlowOrUnreachable(message.lowercased())
+    }
+
+    /// What follows "(pi:<model>): " in a failed Pi model's message: the
+    /// reason, as the brain wrote it.
+    static func piReason(_ message: String) -> String {
+        guard let pi = message.range(of: "(pi:"),
+              let colon = message.range(of: "): ", range: pi.upperBound..<message.endIndex) else { return "" }
+        return String(message[colon.upperBound...])
+    }
+
+    /// The card says what to do next for a model failure, unless the message
+    /// already does (the brain leads with the step, Pi's own sentences end
+    /// with one). Never the key step for Pi, which keeps its own sign-in.
     static func withNextStep(_ full: String, code: String) -> String {
         let named = ["timeout", "stuck", "max_turns", "unverified", "instant", "insert", "agent_acting", "acting_lock",
                      "audio", "audio_busy", "audio_empty", "capture_start"]
-        guard !named.contains(code), let step = modelProblem(full.lowercased())?.step else { return full }
-        let known = [keyStep, quotaStep, slowStep, networkStep, "Re-enter the key", "Wait a minute",
-                     "Try again in a minute", "Check your connection"]
+        guard !named.contains(code), let step = modelProblem(full)?.step, !step.isEmpty else { return full }
+        if step == keyStep && full.contains("(pi:") { return full }
+        let known = [step, keyStep, quotaStep, retryStep, slowStep, networkStep, PiAgent.signInHint, "Re-enter the key",
+                     "Wait a minute", "Try again in a minute", "Check your connection"]
         if known.contains(where: { full.contains($0) }) { return full }
         return full + (full.hasSuffix(".") ? " " : ". ") + step
     }

@@ -32,9 +32,10 @@ extension OnboardingView {
     }
 
     /// Who receives data with this provider, from the same rule as the
-    /// disclosure (Live off, as it is during setup).
+    /// disclosure (Live off, as it is during setup). For Pi, the company of
+    /// the model it would start on.
     func dataLine(_ provider: String) -> String {
-        let model = provider == state.provider ? state.model : ModelChoice.preselectedModel(provider: provider)
+        let model = provider == state.provider ? state.model : state.startingModel(provider)
         let r = Disclosure.recipients(provider: provider, model: model, liveProvider: nil,
                                       openAIKey: state.keyIsSaved("OPENAI_API_KEY"),
                                       localBaseURL: state.localBaseURL, voiceLocal: state.voiceStaysLocal)
@@ -119,7 +120,7 @@ extension OnboardingView {
                 Button("Check again") { state.checkAgentAccounts() }
                     .buttonStyle(OBTextButton(accent: true))
                     .disabled(checkingAccounts && !state.agentAccounts.isEmpty)
-                    .obControl("Check again", hint: "Asks the Codex, Claude and Antigravity command line tools again whether they are signed in")
+                    .obControl("Check again", hint: "Asks the Codex, Claude, Antigravity and Pi command line tools again whether they are signed in")
             }
             if checkingAccounts {
                 HStack(spacing: 8) {
@@ -148,16 +149,29 @@ extension OnboardingView {
                     ChatGPTSignInControls(state: state)
                 }
             }
+            if !checkingAccounts, state.agentAccounts[.pi] == .signedOut {
+                // Pi signs in only in a terminal (its /login is interactive): the steps, no button.
+                Text(Self.piSignInLine)
+                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                    .obLabel(Self.piSignInLine)
+            }
             Text("Freefall only asks each tool whether it is signed in. It never opens their sign-in files.")
                 .font(.caption).foregroundStyle(OB.ink2)
         }
     }
+
+    /// Under the accounts when Pi is installed but has no model Freefall may
+    /// use. Pi in Terminal can also use a key from the shell, which Freefall
+    /// never passes on, so the line says that too.
+    static let piSignInLine = "Pi is on this Mac but not signed in to a model Freefall can use. "
+        + PiAgent.signInHint + " Then Check again. " + PiAgent.shellKeyNote
 
     func accountIcon(_ cli: AgentCLI) -> String {
         switch cli {
         case .codex: return "bubble.left.and.text.bubble.right.fill"
         case .claude: return "asterisk"
         case .antigravity: return "triangle.fill"
+        case .pi: return "pi"
         }
     }
 

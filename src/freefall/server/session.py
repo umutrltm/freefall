@@ -49,8 +49,8 @@ ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 # Planners with a local process to start before the first request (Codex's
-# app-server). HTTP providers already reuse one pooled connection.
-WARM_VENDORS = {"chatgpt", "codex"}
+# app-server, Pi). HTTP providers already reuse one pooled connection.
+WARM_VENDORS = {"chatgpt", "codex", "pi"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
@@ -503,10 +503,11 @@ class Session:
 
     async def warm_provider(self):
         """Get the configured planner ready while the user is still speaking:
-        for Codex, start its app-server now (shared, so a request that comes
-        first waits for this start instead of a second one). Only that local
-        process starts; nothing about the screen is sent. Any failure is left
-        for the first request to report, as before."""
+        for Codex, start its app-server now, and for Pi, start it and check its
+        model (shared, so a request that comes first waits for this start
+        instead of a second one). Only that local process starts; nothing
+        about the screen is sent. Any failure is left for the first request
+        to report, as before."""
         try:
             await get_provider(self.cfg.provider, self.cfg).warm()
         except asyncio.CancelledError:

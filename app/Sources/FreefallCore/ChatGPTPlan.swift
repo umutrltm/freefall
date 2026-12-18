@@ -144,7 +144,9 @@ public enum ChatGPTPlan {
     }
 
     /// The environment `codex login status` gets: no keys, PATH of trusted folders only.
+    /// `extraFolders` go before the system folders (Pi's own folders and Node.js, `AgentCLI.pathFolders`).
     public static func childEnvironment(_ env: [String: String], codex: String, home: String, nvmBins: [String] = [],
+                                        extraFolders: [String] = [],
                                         isSafeFolder: (String) -> Bool = { safeItem($0) }) -> [String: String] {
         let keep: Set<String> = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TERM", "CODEX_HOME",
                                  "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY",
@@ -153,7 +155,7 @@ public enum ChatGPTPlan {
         var path: [String] = []
         let dirs = [(codex as NSString).deletingLastPathComponent,
                     ((codex as NSString).resolvingSymlinksInPath as NSString).deletingLastPathComponent]
-            + candidateDirectories(home: home, nvmBins: nvmBins) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+            + candidateDirectories(home: home, nvmBins: nvmBins) + extraFolders + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         for d in dirs where d.hasPrefix("/") && !path.contains(d) && isSafeFolder(d) { path.append(d) }
         out["PATH"] = path.joined(separator: ":")
         return out

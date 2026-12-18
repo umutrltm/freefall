@@ -50,6 +50,10 @@ def test_configured_and_local_choices_are_allowed(kind, spec):
         ("decider", "jev:openrouter:typesafe/jev-1.14"),
         ("decider", "openai:gpt-6-luna"),
         ("decider", "structured:openrouter:google/gemini-2.5-flash"),
+        # Pi runs on this computer, but the model it reaches is hosted.
+        ("provider", "pi:openai-codex/gpt-6-luna"),
+        ("provider", "pi:openrouter/google/gemini-3.1-flash-lite"),
+        ("decider", "structured:pi:openai-codex/gpt-6-luna"),
         ("live provider", "openai-realtime:gpt-realtime"),
         ("live provider", "gemini-live:another-model"),
     ],
@@ -141,3 +145,14 @@ def test_the_allowlist_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("FREEFALL_ALLOWED_PROVIDERS", "openrouter,anthropic:claude-x")
     cfg = config_mod.load_config()
     assert cfg.allowed_providers == ["openrouter", "anthropic:claude-x"]
+
+
+def test_a_pi_model_is_allowed_only_as_the_user_chose_it():
+    chosen = _cfg(provider="pi:openai-codex/gpt-6-luna")
+    assert egress.check("provider", "pi:openai-codex/gpt-6-luna", chosen)
+    for other in ("pi:openai-codex/gpt-6.1-terra", "pi:openrouter/google/gemini-3.1-flash-lite", "pi:anthropic/x"):
+        with pytest.raises(ValueError, match="not allowed"):
+            egress.check("provider", other, chosen)
+    assert not egress.is_local("provider", "pi:openai-codex/gpt-6-luna", chosen)
+    # "pi" alone allows every model of every company Pi is signed in to: the user's own choice.
+    assert egress.check("provider", "pi:openrouter/google/gemini-3.1-flash-lite", _cfg(allowed_providers=["pi"]))

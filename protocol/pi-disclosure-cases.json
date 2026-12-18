@@ -1,0 +1,458 @@
+{
+ "about": "Who receives the screen for a pi: planner spec. Generated from the naming rule in src/freefall/config.py (pi_recipient); app/Sources/FreefallCore (Disclosure.piCompany) and clients/core/src/disclosure.rs (pi_recipient) must give the same name for every case. 'model' is what follows 'pi:'; the spec is 'pi:' + model.",
+ "unknown": "the company your Pi model uses",
+ "cases": [
+  {
+   "model": "openai-codex/gpt-6-luna",
+   "name": "OpenAI"
+  },
+  {
+   "model": "openai-codex/gpt-6-luna:low",
+   "name": "OpenAI"
+  },
+  {
+   "model": "OpenAI-Codex/gpt-6-luna",
+   "name": "OpenAI"
+  },
+  {
+   "model": "openai/gpt-6-luna",
+   "name": "OpenAI"
+  },
+  {
+   "model": "anthropic/claude-haiku-4-5",
+   "name": "Anthropic"
+  },
+  {
+   "model": "google/gemini-3.1-flash-lite",
+   "name": "Google"
+  },
+  {
+   "model": "google-ai-ultra/gemini-3-pro",
+   "name": "Google"
+  },
+  {
+   "model": "xai/grok-4",
+   "name": "xAI"
+  },
+  {
+   "model": "mistral/mistral-large",
+   "name": "Mistral"
+  },
+  {
+   "model": "deepseek/deepseek-chat",
+   "name": "DeepSeek"
+  },
+  {
+   "model": "meta/llama-4",
+   "name": "Meta"
+  },
+  {
+   "model": "moonshotai/kimi-k2",
+   "name": "Moonshot AI"
+  },
+  {
+   "model": "moonshotai-cn/kimi-k2",
+   "name": "Moonshot AI"
+  },
+  {
+   "model": "kimi-coding/kimi-for-coding",
+   "name": "Moonshot AI"
+  },
+  {
+   "model": "zai/glm-4.6",
+   "name": "Zhipu AI"
+  },
+  {
+   "model": "zai-coding-cn/glm-4.6",
+   "name": "Zhipu AI"
+  },
+  {
+   "model": "minimax/minimax-m2",
+   "name": "MiniMax"
+  },
+  {
+   "model": "minimax-cn/minimax-m2",
+   "name": "MiniMax"
+  },
+  {
+   "model": "qwen-token-plan/qwen3-vl-plus",
+   "name": "Alibaba Cloud"
+  },
+  {
+   "model": "qwen-token-plan-cn/qwen3-vl-plus",
+   "name": "Alibaba Cloud"
+  },
+  {
+   "model": "qwen-token-plan-individual/qwen3-vl-plus",
+   "name": "Alibaba Cloud"
+  },
+  {
+   "model": "qwen-token-plan-individual-cn/qwen3-vl-plus",
+   "name": "Alibaba Cloud"
+  },
+  {
+   "model": "xiaomi/mimo-v2",
+   "name": "Xiaomi"
+  },
+  {
+   "model": "xiaomi-token-plan-ams/mimo-v2",
+   "name": "Xiaomi"
+  },
+  {
+   "model": "xiaomi-token-plan-cn/mimo-v2",
+   "name": "Xiaomi"
+  },
+  {
+   "model": "xiaomi-token-plan-sgp/mimo-v2",
+   "name": "Xiaomi"
+  },
+  {
+   "model": "ant-ling/ling-1t",
+   "name": "Ant Group"
+  },
+  {
+   "model": "groq/openai/gpt-oss-120b",
+   "name": "Groq"
+  },
+  {
+   "model": "cerebras/llama-4-scout",
+   "name": "Cerebras"
+  },
+  {
+   "model": "openrouter/google/gemini-3.1-flash-lite",
+   "name": "OpenRouter (Google model)"
+  },
+  {
+   "model": "openrouter/anthropic/claude-haiku-5.5",
+   "name": "OpenRouter (Anthropic model)"
+  },
+  {
+   "model": "openrouter/openai/gpt-6-luna",
+   "name": "OpenRouter (OpenAI model)"
+  },
+  {
+   "model": "openrouter/~anthropic/claude-sonnet-latest",
+   "name": "OpenRouter (Anthropic model)"
+  },
+  {
+   "model": "openrouter/~google/gemini-pro-latest",
+   "name": "OpenRouter (Google model)"
+  },
+  {
+   "model": "openrouter/~x-ai/grok-latest",
+   "name": "OpenRouter (xAI model)"
+  },
+  {
+   "model": "openrouter/meta-llama/llama-4-maverick",
+   "name": "OpenRouter (Meta model)"
+  },
+  {
+   "model": "openrouter/x-ai/grok-4",
+   "name": "OpenRouter (xAI model)"
+  },
+  {
+   "model": "openrouter/z-ai/glm-4.6",
+   "name": "OpenRouter (Zhipu AI model)"
+  },
+  {
+   "model": "openrouter/moonshotai/kimi-k2",
+   "name": "OpenRouter (Moonshot AI model)"
+  },
+  {
+   "model": "openrouter/qwen/qwen3-vl-235b",
+   "name": "OpenRouter (Alibaba Cloud model)"
+  },
+  {
+   "model": "openrouter/deepseek/deepseek-v3.2",
+   "name": "OpenRouter (DeepSeek model)"
+  },
+  {
+   "model": "openrouter/mistralai/mistral-medium-3",
+   "name": "OpenRouter (Mistral model)"
+  },
+  {
+   "model": "openrouter/cohere/command-a",
+   "name": "OpenRouter (Cohere model)"
+  },
+  {
+   "model": "openrouter/amazon/nova-pro",
+   "name": "OpenRouter (Amazon model)"
+  },
+  {
+   "model": "openrouter/microsoft/phi-4",
+   "name": "OpenRouter (Microsoft model)"
+  },
+  {
+   "model": "openrouter/inflection/inflection-3-pi",
+   "name": "OpenRouter"
+  },
+  {
+   "model": "openrouter/~recursive/x",
+   "name": "OpenRouter"
+  },
+  {
+   "model": "openrouter/meta-llama/llama-3.3-70b-instruct:free",
+   "name": "OpenRouter (Meta model)"
+  },
+  {
+   "model": "openrouter/google/gemini-3.1-flash-lite:low",
+   "name": "OpenRouter (Google model)"
+  },
+  {
+   "model": "openrouter//google/x",
+   "name": "OpenRouter"
+  },
+  {
+   "model": "openrouter/~/x",
+   "name": "OpenRouter"
+  },
+  {
+   "model": "vercel-ai-gateway/alibaba/qwen3-vl",
+   "name": "Vercel (Alibaba Cloud model)"
+  },
+  {
+   "model": "vercel-ai-gateway/zai/glm-4.6",
+   "name": "Vercel (Zhipu AI model)"
+  },
+  {
+   "model": "vercel-ai-gateway/spacexai/grok-4.20-non-reasoning",
+   "name": "Vercel (xAI model)"
+  },
+  {
+   "model": "vercel-ai-gateway/anthropic/claude-sonnet-5",
+   "name": "Vercel (Anthropic model)"
+  },
+  {
+   "model": "vercel-ai-gateway/openai/gpt-6-luna",
+   "name": "Vercel (OpenAI model)"
+  },
+  {
+   "model": "vercel-ai-gateway/xai/grok-4",
+   "name": "Vercel (xAI model)"
+  },
+  {
+   "model": "huggingface/Qwen/Qwen3-VL-235B",
+   "name": "Hugging Face (Alibaba Cloud model)"
+  },
+  {
+   "model": "together/meta-llama/Llama-4-Scout",
+   "name": "Together AI (Meta model)"
+  },
+  {
+   "model": "fireworks/accounts/fireworks/models/qwen3-vl",
+   "name": "Fireworks AI (Alibaba Cloud model)"
+  },
+  {
+   "model": "nvidia/nvidia/nemotron-nano-vl",
+   "name": "NVIDIA"
+  },
+  {
+   "model": "baseten/moonshotai/Kimi-K2",
+   "name": "Baseten (Moonshot AI model)"
+  },
+  {
+   "model": "azure/gpt-6-luna",
+   "name": "Microsoft (OpenAI model)"
+  },
+  {
+   "model": "google-vertex/gemini-3-pro",
+   "name": "Google"
+  },
+  {
+   "model": "google-vertex/claude-sonnet-5",
+   "name": "Google (Anthropic model)"
+  },
+  {
+   "model": "github-copilot/claude-sonnet-4.5",
+   "name": "GitHub (Anthropic model)"
+  },
+  {
+   "model": "github-copilot/gpt-5",
+   "name": "GitHub (OpenAI model)"
+  },
+  {
+   "model": "github-copilot/gemini-3-pro",
+   "name": "GitHub (Google model)"
+  },
+  {
+   "model": "github-copilot/grok-code-fast-1",
+   "name": "GitHub (xAI model)"
+  },
+  {
+   "model": "github-copilot/o4-mini",
+   "name": "GitHub (OpenAI model)"
+  },
+  {
+   "model": "cloudflare-ai-gateway/claude-fable-5",
+   "name": "Cloudflare (Anthropic model)"
+  },
+  {
+   "model": "cloudflare-ai-gateway/gpt-4.1",
+   "name": "Cloudflare (OpenAI model)"
+  },
+  {
+   "model": "cloudflare-workers-ai/@cf/meta/llama-4-scout",
+   "name": "Cloudflare (Meta model)"
+  },
+  {
+   "model": "opencode/claude-sonnet-5",
+   "name": "OpenCode (Anthropic model)"
+  },
+  {
+   "model": "opencode-go/kimi-k2",
+   "name": "OpenCode (Moonshot AI model)"
+  },
+  {
+   "model": "opencode/qwen3-coder",
+   "name": "OpenCode (Alibaba Cloud model)"
+  },
+  {
+   "model": "radius/gpt-6-luna",
+   "name": "Radius (OpenAI model)"
+  },
+  {
+   "model": "radius/glm-4.6",
+   "name": "Radius (Zhipu AI model)"
+  },
+  {
+   "model": "radius/devstral-medium",
+   "name": "Radius (Mistral model)"
+  },
+  {
+   "model": "radius/deepseek-v3",
+   "name": "Radius (DeepSeek model)"
+  },
+  {
+   "model": "typesafe/claude-x",
+   "name": "TypeSafe (Anthropic model)"
+  },
+  {
+   "model": "amazon-bedrock/anthropic.claude-sonnet-4-5",
+   "name": "Amazon (Anthropic model)"
+  },
+  {
+   "model": "amazon-bedrock/us.anthropic.claude-sonnet-4-5-v1:0",
+   "name": "Amazon (Anthropic model)"
+  },
+  {
+   "model": "amazon-bedrock/openai.gpt-oss-120b",
+   "name": "Amazon (OpenAI model)"
+  },
+  {
+   "model": "amazon-bedrock/amazon.nova-pro-v1:0",
+   "name": "Amazon"
+  },
+  {
+   "model": "github-copilot/chatgpt-4o-latest",
+   "name": "GitHub (OpenAI model)"
+  },
+  {
+   "model": "github-copilot/codex-mini",
+   "name": "GitHub (OpenAI model)"
+  },
+  {
+   "model": "github-copilot/gpt4o",
+   "name": "GitHub"
+  },
+  {
+   "model": "github-copilot/o10-mini",
+   "name": "GitHub"
+  },
+  {
+   "model": "github-copilot/mystery-model",
+   "name": "GitHub"
+  },
+  {
+   "model": "my-proxy/x",
+   "name": "my-proxy"
+  },
+  {
+   "model": "MockUpper/mock-vision",
+   "name": "mockupper"
+  },
+  {
+   "model": "mockplan/planner-vision",
+   "name": "mockplan"
+  },
+  {
+   "model": "ollama/qwen3-vl",
+   "name": "ollama"
+  },
+  {
+   "model": "",
+   "name": "the company your Pi model uses"
+  },
+  {
+   "model": "   ",
+   "name": "the company your Pi model uses"
+  },
+  {
+   "model": "openai-codex",
+   "name": "the company your Pi model uses"
+  },
+  {
+   "model": "/gpt-6-luna",
+   "name": "the company your Pi model uses"
+  },
+  {
+   "model": "openai-codex/",
+   "name": "the company your Pi model uses"
+  },
+  {
+   "model": "openai-codex/  ",
+   "name": "the company your Pi model uses"
+  },
+  {
+   "model": "pi:openai-codex/gpt-6-luna",
+   "name": "OpenAI"
+  },
+  {
+   "model": "PI:openrouter/google/gemini-3.1-flash-lite",
+   "name": "OpenRouter (Google model)"
+  },
+  {
+   "model": " pi: github-copilot/claude-sonnet-4.5",
+   "name": "GitHub (Anthropic model)"
+  },
+  {
+   "model": "pi:",
+   "name": "the company your Pi model uses"
+  },
+  {
+   "model": "pi:openai-codex",
+   "name": "the company your Pi model uses"
+  },
+  {
+   "model": " openai-codex/gpt-6-luna",
+   "name": " openai-codex"
+  },
+  {
+   "model": "openai-codex/ ",
+   "name": "OpenAI"
+  },
+  {
+   "model": "\u001copenai-codex/gpt-6-luna",
+   "name": "\u001copenai-codex"
+  },
+  {
+   "model": "openrouter/Kimi-k2",
+   "name": "OpenRouter (Moonshot AI model)"
+  },
+  {
+   "model": "github-copilot/geminİ-3",
+   "name": "GitHub (Google model)"
+  },
+  {
+   "model": "openai-codex/​",
+   "name": "OpenAI"
+  },
+  {
+   "model": "pi:pi:openai-codex/gpt-6-luna",
+   "name": "pi:openai-codex"
+  },
+  {
+   "model": "pi:pi:anthropic/claude-haiku-4-5",
+   "name": "pi:anthropic"
+  }
+ ]
+}

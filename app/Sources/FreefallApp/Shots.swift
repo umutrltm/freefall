@@ -81,6 +81,8 @@ enum Shots {
         let s = AppState.shared
         s.keyIsSaved = { _ in true }  // the sample has a working model: no Keychain read, no offer
         s.chatgptSignIn = .missing  // and the Codex CLI is never run for a shot
+        s.piAccount = .missing
+        s.checkPi = { (.missing, []) }  // nor Pi
         s.status = .connected
         s.label = .waiting
         s.mode = .background

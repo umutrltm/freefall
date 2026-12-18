@@ -15,6 +15,7 @@ from __future__ import annotations
 import ipaddress
 import math
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -77,7 +78,8 @@ CONFIG_PATHS = [
 # A config file in the working directory can ride along with a cloned repo.
 # It may not reroute API traffic, screen frames or voice (provider, stt,
 # live_provider, grounder, decider), pick which env vars are
-# read as keys, weaken the safety check, or choose a program to run (codex_bin).
+# read as keys, weaken the safety check, or choose a program to run (codex_bin,
+# pi_bin).
 # The user config and an explicit --config path keep full trust; environment
 # variables still apply.
 CWD_CONFIG_UNTRUSTED = frozenset(
@@ -100,6 +102,10 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "dexter_url",
         "dexter_allow_cleartext",
         "codex_bin",
+        "pi_bin",
+        # Pi bills its model to the user's own key or plan: a cloned repo may
+        # not raise the thinking level, for the same reason as reasoning_effort.
+        "pi_thinking",
         # Where the screen and the voice go: a cloned repo must not pick
         # another company than the one the user chose.
         "provider",
@@ -274,6 +280,14 @@ class Config:
     # installed or downloaded by Freefall, and never set by ./freefall.toml.
     codex_bin: str = ""
     codex_effort: str = "low"  # reasoning effort per planner turn; "" = the model's default
+
+    # Pi (provider "pi:<provider>/<model>"): runs the user's own Pi CLI. Off
+    # unless that provider is picked. "" = find a trusted `pi` in Pi's own and
+    # the usual install folders, then absolute PATH folders; else an absolute
+    # path. Never installed or downloaded by Freefall, and neither is set by
+    # ./freefall.toml.
+    pi_bin: str = ""
+    pi_thinking: str = "off"  # Pi's thinking level when the spec has no :<level>
 
     # Ollama: thinking is off by default so thinking models
     # answer with command lines fast. [ollama] think = true keeps it on for
@@ -501,20 +515,171 @@ def _only_adds_exclusions(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
 ROUTING_VENDORS = frozenset({"openrouter", "vercel"})
 # Specs that wrap another spec: "structured:<provider spec>", "jev:openrouter:<model>".
 WRAPPING_VENDORS = {"structured": "structured", "jev": "jev", "typesafe": "jev"}
+# Who receives the screen for "pi:<provider>/<model>": the company behind
+# Pi's provider id. A provider marked True serves other companies' models, and
+# the model's maker is named too when its id shows it ("OpenRouter (Google
+# model)"). The app (Disclosure.piCompany) and the Linux client
+# (disclosure.rs pi_recipient) name every spec the same way:
+# protocol/pi-disclosure-cases.json holds the cases all three check.
+PI_COMPANIES: dict[str, tuple[str, bool]] = {
+    "openai": ("OpenAI", False),
+    "openai-codex": ("OpenAI", False),
+    "anthropic": ("Anthropic", False),
+    "google": ("Google", False),
+    "google-ai-ultra": ("Google", False),
+    "xai": ("xAI", False),
+    "mistral": ("Mistral", False),
+    "deepseek": ("DeepSeek", False),
+    "meta": ("Meta", False),
+    "moonshotai": ("Moonshot AI", False),
+    "moonshotai-cn": ("Moonshot AI", False),
+    "kimi-coding": ("Moonshot AI", False),
+    "zai": ("Zhipu AI", False),
+    "zai-coding-cn": ("Zhipu AI", False),
+    "minimax": ("MiniMax", False),
+    "minimax-cn": ("MiniMax", False),
+    "qwen-token-plan": ("Alibaba Cloud", False),
+    "qwen-token-plan-cn": ("Alibaba Cloud", False),
+    "qwen-token-plan-individual": ("Alibaba Cloud", False),
+    "qwen-token-plan-individual-cn": ("Alibaba Cloud", False),
+    "xiaomi": ("Xiaomi", False),
+    "xiaomi-token-plan-ams": ("Xiaomi", False),
+    "xiaomi-token-plan-cn": ("Xiaomi", False),
+    "xiaomi-token-plan-sgp": ("Xiaomi", False),
+    "ant-ling": ("Ant Group", False),
+    "groq": ("Groq", False),
+    "cerebras": ("Cerebras", False),
+    "openrouter": ("OpenRouter", True),
+    "vercel-ai-gateway": ("Vercel", True),
+    "cloudflare-ai-gateway": ("Cloudflare", True),
+    "cloudflare-workers-ai": ("Cloudflare", True),
+    "github-copilot": ("GitHub", True),
+    "opencode": ("OpenCode", True),
+    "opencode-go": ("OpenCode", True),
+    "huggingface": ("Hugging Face", True),
+    "together": ("Together AI", True),
+    "fireworks": ("Fireworks AI", True),
+    "nvidia": ("NVIDIA", True),
+    "baseten": ("Baseten", True),
+    "amazon-bedrock": ("Amazon", True),
+    "azure": ("Microsoft", True),
+    "google-vertex": ("Google", True),
+    "radius": ("Radius", True),
+    "typesafe": ("TypeSafe", True),
+}
+PI_UNKNOWN_COMPANY = "the company your Pi model uses"  # no provider/model written: never "stays on this computer"
+# A routed model id's first path segment -> its maker (Disclosure.modelCompany in the app).
+MODEL_COMPANIES = {
+    "google": "Google",
+    "openai": "OpenAI",
+    "anthropic": "Anthropic",
+    "meta-llama": "Meta",
+    "meta": "Meta",
+    "mistralai": "Mistral",
+    "mistral": "Mistral",
+    "qwen": "Alibaba Cloud",
+    "x-ai": "xAI",
+    "xai": "xAI",
+    "deepseek": "DeepSeek",
+    "moonshotai": "Moonshot AI",
+    "z-ai": "Zhipu AI",
+    "amazon": "Amazon",
+    "microsoft": "Microsoft",
+    "cohere": "Cohere",
+    "alibaba": "Alibaba Cloud",
+    "zai": "Zhipu AI",
+    "spacexai": "xAI",
+}
+_MISTRAL_FAMILIES = ("mistral", "mixtral", "codestral", "devstral", "magistral", "pixtral", "ministral")
+# The only blanks trimmed, around the text after `pi:` and around its provider
+# and model id. The app (Disclosure.piCompany) and the Linux client
+# (disclosure.rs pi_recipient) get the same raw text after `pi:` and trim the
+# same; the brain (pi.bare_model) trims only these around the model too, and
+# refuses a blank left around its provider or id.
+_BLANKS = " \t\r\n"
+# A provider id and the `pi:` prefix are lowercased in ASCII only: a look-alike
+# letter (KELVIN SIGN) never turns an unknown provider into a known one. Model
+# ids are lowercased in full, as the app and the Linux client do.
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def model_company(model_id: str) -> str | None:
+    """The maker a routed model id names: its text before the first "/",
+    without OpenRouter's leading "~" (its latest-aliases), in any case. None
+    with no "/" or an unknown maker."""
+    if "/" not in model_id:
+        return None
+    return MODEL_COMPANIES.get(model_id.split("/", 1)[0].lstrip("~").lower())
+
+
+def family_company(model_id: str) -> str | None:
+    """The maker a model id's family names, for gateways whose ids carry no
+    maker ("claude-sonnet-4.5" on GitHub Copilot, "gpt-4.1" on Cloudflare).
+    The first rule that fits wins."""
+    s = model_id.lower()
+    words = [w for w in re.split(r"[/.:_-]", s) if w]
+    if "claude" in s:
+        return "Anthropic"
+    if "gemini" in s or "gemma" in s:
+        return "Google"
+    if "grok" in s:
+        return "xAI"
+    if any(w in ("gpt", "chatgpt", "codex") or re.fullmatch(r"o[1-9]", w) for w in words):
+        return "OpenAI"
+    if "llama" in s:
+        return "Meta"
+    if any(m in s for m in _MISTRAL_FAMILIES):
+        return "Mistral"
+    if "deepseek" in s:
+        return "DeepSeek"
+    if "qwen" in s:
+        return "Alibaba Cloud"
+    if "kimi" in s:
+        return "Moonshot AI"
+    if "glm" in words:
+        return "Zhipu AI"
+    return None
+
+
+def pi_recipient(model: str) -> str:
+    """Who receives the screen for `pi:<model>`: the company behind Pi's
+    provider, plus the model's maker through a provider that serves other
+    companies' models. An unknown provider is named by its id; a model not
+    written as provider/model by PI_UNKNOWN_COMPANY. Never empty."""
+    m = model.strip(_BLANKS)
+    if m[:3].translate(_ASCII_LOWER) == "pi:":  # a model written as the whole spec
+        m = m[3:].strip(_BLANKS)
+    provider, sep, model_id = m.partition("/")
+    provider, model_id = provider.strip(_BLANKS).translate(_ASCII_LOWER), model_id.strip(_BLANKS)
+    if not sep or not provider or not model_id:
+        return PI_UNKNOWN_COMPANY
+    company, routes = PI_COMPANIES.get(provider, (provider, False))
+    routed = (model_company(model_id) or family_company(model_id)) if routes else None
+    return f"{company} ({routed} model)" if routed and routed != company else company
 
 
 def _service(spec: str) -> tuple[str, ...]:
     """Who receives the screen for `spec`: equal for two specs only when they
     reach the same company. A self-hosted server (ollama, lmstudio, vllm,
-    openai-compatible) or a direct vendor (openai, anthropic) is its vendor."""
+    openai-compatible) or a direct vendor (openai, anthropic) is its vendor;
+    a Pi spec is the company the app names for it."""
     vendor, rest = split_spec(spec)
     if vendor in WRAPPING_VENDORS:
         inner = _service(rest) if ":" in rest else ()
         return (WRAPPING_VENDORS[vendor], *inner)
     if vendor in ROUTING_VENDORS:
         company, sep, _ = rest.partition("/")
-        return (vendor, company.strip().lower() if sep else rest.strip().lower())
+        return (vendor, company.strip().lstrip("~").lower() if sep else rest.strip().lower())
+    if vendor == "pi":
+        return _pi_service(spec.partition(":")[2])  # untrimmed, as the brain reads it
     return (vendor,)
+
+
+def _pi_service(model: str) -> tuple[str, ...]:
+    """Two `pi:` specs reach the same company exactly when the app names
+    them the same: the thinking level, or another model of the same company,
+    changes nothing."""
+    return ("pi", pi_recipient(model))
 
 
 def _app_provider(cfg: Config, app: str, user_named: bool) -> None:
@@ -523,7 +688,9 @@ def _app_provider(cfg: Config, app: str, user_named: bool) -> None:
     default must not replace the model a config file names for that server.
     On another service the app's choice stays: the app told the user which
     company gets the screen, and that company must not change behind it.
-    Through OpenRouter or Vercel the service is the model's company."""
+    Through OpenRouter or Vercel the service is the model's company; through
+    Pi it is the Pi provider (and the model's company, when that provider
+    hosts other companies' models)."""
     if user_named and _service(cfg.provider) == _service(app):
         if cfg.provider != app:
             cfg.provider_note = f"planner {cfg.provider} from your config file or environment, not the app's {app}"

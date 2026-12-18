@@ -18,16 +18,14 @@ extension AppState {
     func setUseChatGPTPlan(_ on: Bool) {
         guard on != useChatGPTPlan else { return }
         if on {
-            defaults.set(provider, forKey: "providerBeforeChatGPT")
-            defaults.set(model, forKey: "modelBeforeChatGPT")
+            rememberBefore(turningOn: .chatGPT)
             provider = ChatGPTPlan.providerName
             model = BrainLaunch.provider(named: provider).defaultModel
         } else {
             // Never back to the Demo model: the user already chose a real one.
-            let before = defaults.string(forKey: "providerBeforeChatGPT")
-            provider = ModelChoice.providerAfterChatGPTOff(previous: before)
-            model = (provider == before ? defaults.string(forKey: "modelBeforeChatGPT") : nil)
-                ?? ModelChoice.preselectedModel(provider: provider)
+            let before = remembered(.chatGPT)
+            provider = ModelChoice.providerAfterChatGPTOff(previous: before?.provider)
+            model = (provider == before?.provider ? before?.model : nil) ?? ModelChoice.preselectedModel(provider: provider)
         }
         brainSettingsChanged()
     }
@@ -90,12 +88,18 @@ extension AppState {
     static func codexLaunch() -> CodexLaunch? {
         let env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let nvm = (try? FileManager.default.contentsOfDirectory(atPath: home + "/.nvm/versions/node"))?
-            .map { "\(home)/.nvm/versions/node/\($0)/bin" } ?? []
+        let nvm = nvmBins(home: home)
         guard let codex = ChatGPTPlan.find(path: env["PATH"], home: home, explicit: env["FREEFALL_CODEX_BIN"],
                                            nvmBins: nvm, isTrusted: { ChatGPTPlan.trustedExecutable($0) }) else { return nil }
         return CodexLaunch(codex: codex, env: ChatGPTPlan.childEnvironment(env, codex: codex, home: home, nvmBins: nvm),
                            home: home)
+    }
+
+    /// The `bin` folder of every Node.js version nvm installed, where npm puts
+    /// a CLI such as codex or pi.
+    static func nvmBins(home: String) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: home + "/.nvm/versions/node"))?
+            .map { "\(home)/.nvm/versions/node/\($0)/bin" } ?? []
     }
 
     // MARK: - Sign in with ChatGPT
@@ -237,20 +241,22 @@ extension AppState {
     }
 
     /// Onboarding's agent page: run every agent CLI's own status command at
-    /// once (`codex login status`, `claude auth status`, `agy login --status`),
-    /// each with its own deadline. Only categories are kept; no credential
-    /// file of any of them is opened. Codex's answer also updates the ChatGPT plan state.
+    /// once (`codex login status`, `claude auth status`, `agy login --status`,
+    /// `pi --list-models`), each with its own deadline. Only categories are
+    /// kept, and for Pi the names of the models Freefall may use; no
+    /// credential file of any of them is opened. Codex's answer also updates
+    /// the ChatGPT plan state; Pi is asked through `checkPi`, as Settings asks it.
     func checkAgentAccounts() {
         let env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         agentAccounts = Dictionary(uniqueKeysWithValues: AgentCLI.allCases.map { ($0, AgentAccount.checking) })
+        checkPiAgent()
+        let others = AgentCLI.allCases.filter { $0 != .pi }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let nvm = (try? FileManager.default.contentsOfDirectory(atPath: home + "/.nvm/versions/node"))?
-                .map { "\(home)/.nvm/versions/node/\($0)/bin" } ?? []
-            let found = AgentAccounts.detect(env: env, home: home, nvmBins: nvm)
+            let found = AgentAccounts.detect(others, env: env, home: home, nvmBins: Self.nvmBins(home: home))
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.agentAccounts = found
+                self.agentAccounts.merge(found) { $1 }  // Pi's answer may already be in
                 switch found[.codex] {
                 case .signedIn?: self.chatgptSignIn = .chatgpt
                 case .apiKeyOnly?: self.chatgptSignIn = .apiKey
@@ -298,7 +304,10 @@ struct ChatGPTPlanRow: View {
                 Image(systemName: state.chatgptSignIn.usable ? "checkmark.circle.fill" : "info.circle")
                     .foregroundStyle(state.chatgptSignIn.usable ? P.landed : P.ink3).font(.system(size: 11))
                 Text(state.chatgptSignIn.summary).font(T.caption).foregroundStyle(P.ink3)
+                // The Pi row has a "Check again" too: VoiceOver says which one this is.
                 Button("Check again") { state.checkChatGPTPlan() }.buttonStyle(LinkButton())
+                    .obControl("Check the ChatGPT plan again",
+                               hint: "Asks the Codex command line tool again whether it is signed in with ChatGPT")
             }
             ChatGPTSignInControls(state: state)
         }

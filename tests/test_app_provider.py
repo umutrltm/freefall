@@ -5,12 +5,14 @@ replace the app's choice, which decides the company the app names to the
 user. A 404 names the model and the setting it came from."""
 
 import asyncio
+import json
+from pathlib import Path
 
 import httpx
 import pytest
 
 from freefall.cli import build_parser, cmd_serve
-from freefall.config import load_config
+from freefall.config import PI_COMPANIES, PI_UNKNOWN_COMPANY, _service, load_config, pi_recipient
 from freefall.providers import _http
 from freefall.providers.base import Message, ProviderError
 from freefall.providers.openai_compatible import OpenAICompatibleProvider
@@ -142,10 +144,65 @@ def test_other_errors_get_no_model_hint(monkeypatch):
         ("jev:openrouter:typesafe/jev-1.14", "jev:openrouter:anthropic/x", False),
         ("jev:openrouter:typesafe/jev-1.14", "jev:jev-1.14", False),
         ("jev", "jev:jev-1.14", True),
+        # Pi: the company is the one behind Pi's provider, and through a
+        # provider that hosts other companies' models, the model's company too.
+        ("pi:openai-codex/gpt-6-luna", "pi:openai-codex/gpt-6.1-terra", True),
+        ("pi:openai-codex/gpt-6-luna", "pi:openai-codex/gpt-6-luna:high", True),
+        ("pi:openai-codex/gpt-6-luna", "pi:anthropic/claude-opus-5-5", False),
+        ("pi:openai-codex/gpt-6-luna", "pi:openrouter/openai/gpt-6-luna", False),
+        ("pi:openai-codex/gpt-6-luna", "chatgpt:", False),
+        ("pi:openai-codex/gpt-6-luna", "pi:", False),
+        ("pi:openrouter/google/gemini-3.1-flash-lite", "pi:openrouter/google/gemini-3.1-pro:low", True),
+        ("pi:openrouter/google/gemini-3.1-flash-lite", "pi:openrouter/anthropic/claude-haiku-5.5", False),
+        # Copilot forwards a claude-... id to Anthropic and a gpt-... id to OpenAI.
+        ("pi:github-copilot/gpt-5", "pi:github-copilot/claude-sonnet-4.5", False),
+        ("pi:github-copilot/gpt-5", "pi:github-copilot/gpt-4.1", True),
+        ("pi:openai-codex/gpt-6-luna", "pi:openai/gpt-6-terra", True),  # OpenAI either way
+        ("pi:openrouter/~anthropic/claude-sonnet-latest", "pi:openrouter/anthropic/claude-x", True),
+        ("openrouter:~anthropic/claude-sonnet-latest", "openrouter:anthropic/claude-haiku-5.5", True),
+        ("openrouter:google/gemini-3.1-flash-lite", "pi:openrouter/google/gemini-3.1-flash-lite", False),
     ],
 )
 def test_the_config_wins_only_on_the_same_company(tmp_path, app, config, wins):
-    """Through a router (OpenRouter, Vercel) or a wrapped spec, the same vendor is not the same company."""
+    """Through a router (OpenRouter, Vercel, a Pi provider that hosts other
+    companies' models) or a wrapped spec, the same vendor is not the same company."""
     cfg = load_config(config_file(tmp_path, f'provider = "{config}"\n'), app_provider=app)
     assert cfg.provider == (config if wins else app)
     assert ("on another service" in cfg.provider_note) is not wins
+
+
+# Who receives the screen for each pi: spec, as the app and the Linux client name it too.
+DISCLOSURE_CASES = json.loads(
+    (Path(__file__).parents[1] / "protocol" / "pi-disclosure-cases.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", DISCLOSURE_CASES["cases"], ids=lambda c: repr(c["model"]))
+def test_a_pi_spec_names_the_company_the_shared_cases_name(case):
+    assert pi_recipient(case["model"]) == case["name"]
+
+
+def test_two_pi_specs_are_one_service_exactly_when_they_are_named_the_same():
+    """So a config file can switch the model only within the company the
+    app named (public #1276), for every pair of the shared cases."""
+    models = [c["model"] for c in DISCLOSURE_CASES["cases"]]
+    for a in models:
+        for b in models:
+            same = _service("pi:" + a) == _service("pi:" + b)
+            assert same == (pi_recipient(a) == pi_recipient(b)), (a, b)
+    assert DISCLOSURE_CASES["unknown"] == PI_UNKNOWN_COMPANY
+    assert len(PI_COMPANIES) == 44
+
+
+def test_a_pi_spec_is_the_company_behind_its_pi_provider():
+    assert _service("pi:openai-codex/gpt-6-luna") == ("pi", "OpenAI")
+    assert _service("pi:openai-codex/gpt-6-luna:low") == ("pi", "OpenAI")
+    assert _service("pi:openrouter/google/gemini-3.1-flash-lite") == ("pi", "OpenRouter (Google model)")
+    assert _service("pi:OpenRouter/Google/gemini-3.1-flash-lite:high") == ("pi", "OpenRouter (Google model)")
+    assert _service("pi:openrouter/some-model") == ("pi", "OpenRouter")
+    assert _service("pi:groq/meta-llama/llama-4-scout") == ("pi", "Groq")  # one company, not a host of others
+    assert _service("pi:") == _service("pi:gpt-6-luna") == _service("pi:openai-codex/") == ("pi", PI_UNKNOWN_COMPANY)
+    assert _service("structured:pi:openai-codex/gpt-6-luna") == ("structured", "pi", "OpenAI")
+    # Read as the brain reads it: only ASCII blanks are trimmed, so an id with
+    # another control character is not taken for a known provider.
+    assert _service("pi:\x1copenai-codex/gpt-6-luna") == ("pi", "\x1copenai-codex")

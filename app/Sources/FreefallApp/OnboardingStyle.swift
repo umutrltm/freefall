@@ -100,7 +100,8 @@ enum OBAccessibilityLog {
 }
 
 extension View {
-    /// A control: label and hint for VoiceOver (and the onboarding accessibility test).
+    /// A control: label and hint for VoiceOver (and the accessibility tests,
+    /// for onboarding and for Settings' two "Check again" links).
     @MainActor
     func obControl(_ label: String, hint: String, value: String? = nil) -> some View {
         if OBAccessibilityLog.recording { OBAccessibilityLog.entries.append(.init(label: label, hint: hint, control: true)) }

@@ -1,0 +1,140 @@
+{
+ "about": "Pi failures as the app shows them ('Model call failed (<spec>): <text>' from session.failure_message, including the brain loop's step-led form for 429/5xx) and the short label CompanionNotice gives each. src/freefall/providers/pi.py (and the brain loop for step-led rows) must produce exactly these texts (tests/test_pi_provider.py) and CompanionNotice.modelProblem must map them to these labels (CompanionNoticeTests). short null = no special label. Pi labels come only from Freefall's own sentences at the start of the reason or the loop's step lead, never from words inside Pi's or the provider's text; a Pi message never gets 'Re-enter the key' advice. Non-Pi rows check that Pi advice is never given for another provider.",
+ "cases": [
+  {
+   "message": "Model call failed (pi:anthropic/claude-haiku-4-5): Freefall does not use a Claude plan through Pi: Anthropic lets only its own apps use one. Pick another Pi model, or use the Anthropic provider with an Anthropic key.",
+   "short": "Freefall never uses a Claude plan",
+   "source": "CLAUDE_PLAN"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex): Pi needs a model written as provider/model, for example openai-codex/gpt-6-luna (pi:openai-codex/gpt-6-luna as a brain spec).",
+   "short": "Pi needs a model",
+   "source": "NEEDS_MODEL"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi is not installed on this computer, or Freefall does not trust its file (it must belong to you or root and not be writable by others). Install it from pi.dev, run pi in a terminal and type /login, or set pi_bin / FREEFALL_PI_BIN to its full path.",
+   "short": "Pi is not installed",
+   "source": "INSTALL_HINT"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi needs Node.js 22.19 or later on this computer.",
+   "short": "Pi needs Node.js 22.19 or later",
+   "source": "NODE_HINT"
+  },
+  {
+   "message": "Model call failed (pi:openrouter/google/gemini-3.1-flash-lite): Pi is not signed in to openrouter, or its sign-in expired or was refused. In Terminal run pi and type /login.",
+   "short": "Pi is not signed in",
+   "source": "pi_error('openrouter', '401: {\"message\":\"API key expired.\",\"code\":401}')"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-nope): Pi is not signed in to openai-codex, or does not know the model gpt-nope. In Terminal run pi and type /login (a key exported only in your shell does not reach Pi when Freefall runs it).",
+   "short": "Pi is not signed in",
+   "source": "handshake: (openai-codex, gpt-nope) not in get_available_models"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Your openai-codex plan's usage limit is reached (from Pi). Try again later or pick another Pi model.",
+   "short": "Your plan's usage limit is reached",
+   "source": "pi_error('openai-codex', 'Codex error: The usage limit has been reached')"
+  },
+  {
+   "message": "Model call failed (pi:openrouter/openai/gpt-6-luna): Pi: openrouter refused the request (403): Your input was flagged by moderation.",
+   "short": "The model refused the request",
+   "source": "pi_error('openrouter', '403: {\"error\":{\"message\":\"Your input was flagged by moderation.\",\"code\":403}}')"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi tried to use a tool, which Freefall does not allow; the step was stopped.",
+   "short": "Pi tried to use a tool",
+   "source": "TOOL_REFUSED"
+  },
+  {
+   "message": "Model call failed (pi:mockplan/planner-text): The Pi model mockplan/planner-text does not take images, so it cannot see the screen.",
+   "short": "This Pi model cannot see the screen",
+   "source": "handshake: model input without image"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi did not answer within 15 s",
+   "short": "Pi did not answer in time",
+   "source": "handshake timeout"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): the Pi turn took longer than 90 s",
+   "short": "The model took too long",
+   "source": "turn timeout (general rule)"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6): Pi picked openai-codex/gpt-6.3-astra instead of openai-codex/gpt-6; check the model name with pi --list-models.",
+   "short": "Pi picked another model",
+   "source": "handshake: get_state model differs"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi ran out of room for this turn and would have planned from a summary; the step was stopped.",
+   "short": "Pi ran out of room for this turn",
+   "source": "compaction retry"
+  },
+  {
+   "message": "Model call failed (pi:openrouter/google/gemini-3.1-flash-lite): Pi: 429: Rate limit reached",
+   "short": "The model is busy or out of quota",
+   "source": "pi_error('openrouter', '429: {\"message\":\"Rate limit reached\"}') (general rule)"
+  },
+  {
+   "message": "Model call failed (openai-compatible:qwen3-vl): HTTP 401 from pi.local: unauthorized",
+   "short": "The model refused the key",
+   "source": "non-Pi provider, host named pi"
+  },
+  {
+   "message": "Model call failed (openrouter:inflection/inflection-3-pi): HTTP 401: unauthorized",
+   "short": "The model refused the key",
+   "source": "non-Pi model id ending in -pi"
+  },
+  {
+   "message": "Model call failed (ollama:llava): HTTP 403 from pi (user pi)",
+   "short": "The model refused the key",
+   "source": "non-Pi, lowercase pi words"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi stopped: Error: boom | at main (file:///x/cli.js:1:1)",
+   "short": null,
+   "source": "Pi exits mid-turn; stderr 'Error: boom\\n    at main (file:///x/cli.js:1:1)\\n\\nNode.js v22.22.2\\n': the tail keeps the last 3 non-empty lines without the Node.js footer"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi needs Node.js 22.19 or later on this computer.",
+   "short": "Pi needs Node.js 22.19 or later",
+   "source": "Pi exits mid-turn; stderr ends with the footer 'Node.js v20.11.1' (older than 22.19)"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Wait a minute or pick another model. (the model call failed after one retry: Pi: 429: Rate limit reached for requests. Requested 1401. Please try again in 2.8s.)",
+   "short": "The model is busy or out of quota",
+   "source": "brain loop: next_step(429) + ' (the model call failed after one retry: ' + error_text + ')'; pi_error('openai-codex', '429: {\"error\":{\"message\":\"Rate limit reached for requests. Requested 1401. Please try again in 2.8s.\"}}')"
+  },
+  {
+   "message": "Model call failed (pi:openrouter/google/gemini-3.1-flash-lite): Try again in a minute or pick another model. (the model call failed after one retry: Pi: 503: Service unavailable, request 42)",
+   "short": "The model is busy or out of quota",
+   "source": "brain loop: next_step(503) + retry; pi_error('openrouter', '503: {\"message\":\"Service unavailable, request 42\"}')"
+  },
+  {
+   "message": "Model call failed (pi:openrouter/google/gemini-3.1-flash-lite): Try again in a minute or pick another model. (the model call failed after one retry: Pi: 502: upstream Node.js worker crashed, model not installed on this node)",
+   "short": "The model is busy or out of quota",
+   "source": "brain loop: next_step(502) + retry; provider words must not pick a Pi label"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi: Connection error.: connect ECONNREFUSED 127.0.0.1:443",
+   "short": "Could not reach the model",
+   "source": "pi_error('openai-codex', 'Connection error.: connect ECONNREFUSED 127.0.0.1:443') after Pi's own retries (no status, no step)"
+  },
+  {
+   "message": "Model call failed (pi:azure/gpt-6-luna): Pi is not signed in to azure, or its sign-in expired or was refused. In Terminal run pi and type /login.",
+   "short": "Pi is not signed in",
+   "source": "pi_error('azure', 'Azure OpenAI API error (401): Access denied due to invalid subscription key or wrong API endpoint.')"
+  },
+  {
+   "message": "Model call failed (pi:github-copilot/gpt-5): Pi is not signed in to github-copilot, or its sign-in expired or was refused. In Terminal run pi and type /login.",
+   "short": "Pi is not signed in",
+   "source": "pi_error('github-copilot', 'github-copilot API error (401): Bad credentials')"
+  },
+  {
+   "message": "Model call failed (pi:openai-codex/gpt-6-luna): Pi: 500: Too many requests for this API key were unauthorized by the gateway (403 upstream)",
+   "short": null,
+   "source": "pi_error('openai-codex', '500: Too many requests for this API key were unauthorized by the gateway (403 upstream)') with no step (e.g. a line already ran): key words in provider text must never give key or sign-in advice"
+  }
+ ]
+}

@@ -1,18 +1,20 @@
 import Foundation
 
 /// "Signed in on this Mac": which agent CLIs are installed and signed in,
-/// found by running each CLI's own status command. Onboarding shows these
-/// first, so a user with a plan already set up does not paste a key.
+/// found by running each CLI's own status command (for Pi, its model list,
+/// which names only the models Pi has a sign-in or key for). Onboarding shows
+/// these first, so a user with a plan already set up does not paste a key.
 ///
 /// Same boundary as `ChatGPTPlan`: Freefall finds the CLI in the usual
 /// install folders and absolute PATH folders, runs it only if `trustedExecutable`
 /// passes, with a trimmed environment (no keys) and the home folder as working
 /// folder. It never reads, copies or opens another tool's credential files or
 /// tokens; the CLI keeps its own state. The status output is reduced to a
-/// category and thrown away (it can hold an email address or a masked key).
+/// category and thrown away (it can hold an email address or a masked key);
+/// from Pi's only the names of the models Freefall may use are kept.
 /// The probes run at the same time, each with its own deadline.
 public enum AgentCLI: String, CaseIterable, Sendable {
-    case codex, claude, antigravity
+    case codex, claude, antigravity, pi
 
     /// The executable's file name.
     public var binary: String {
@@ -20,6 +22,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         case .codex: return "codex"
         case .claude: return "claude"
         case .antigravity: return "agy"
+        case .pi: return "pi"
         }
     }
 
@@ -29,6 +32,10 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         case .codex: return ["login", "status"]
         case .claude: return ["auth", "status"]
         case .antigravity: return ["login", "--status"]
+        // Pi's model list: only models whose provider has a sign-in or key,
+        // never the sign-in itself. No network call, no extension, and no
+        // project file from the working folder.
+        case .pi: return ["--list-models", "--offline", "--no-extensions", "--no-approve"]
         }
     }
 
@@ -38,11 +45,60 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         case .codex: return "ChatGPT"
         case .claude: return "Claude"
         case .antigravity: return "Antigravity"
+        case .pi: return "Pi"
         }
     }
 
     /// An explicit path for this CLI (absolute; nothing else is tried).
-    public var explicitVariable: String? { self == .codex ? "FREEFALL_CODEX_BIN" : nil }
+    public var explicitVariable: String? {
+        switch self {
+        case .codex: return "FREEFALL_CODEX_BIN"
+        case .pi: return "FREEFALL_PI_BIN"
+        case .claude, .antigravity: return nil
+        }
+    }
+
+    /// The explicit path the brain the app starts uses for this CLI, as
+    /// src/freefall/config.py reads it: the variable when it is set (an empty
+    /// one means none), else for Pi `pi_bin` at the top level of the brain's
+    /// config file (`configText`). So the app asks the Pi the brain and
+    /// `freefall doctor` run, even one outside every searched folder.
+    public func explicitPath(env: [String: String], configText: String?) -> String? {
+        guard let variable = explicitVariable else { return nil }
+        if let set = env[variable] { return set }
+        return self == .pi ? Disclosure.configValue(section: "", key: "pi_bin", configText: configText) : nil
+    }
+
+    /// Set for this CLI's status command. Pi's keep it off the network: no
+    /// model catalog refresh and no version check when it starts.
+    public var fixedEnvironment: [String: String] {
+        self == .pi ? ["PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1"] : [:]
+    }
+
+    /// Where this CLI's own installer puts it, searched before the usual
+    /// install folders, in the brain's order (`_candidate_dirs` in
+    /// src/freefall/providers/pi.py): Pi's installer keeps its launcher in
+    /// ~/.pi/agent/bin and links it from ~/.local/bin, and a user may have
+    /// only the first on PATH. So the app and the brain find the same Pi.
+    public func ownFolders(home: String) -> [String] {
+        self == .pi ? ["\(home)/.local/bin", "\(home)/.pi/agent/bin"] : []
+    }
+
+    /// PATH folders this CLI needs besides the usual install folders: its own
+    /// install folders, as on the brain's Pi PATH, and for Pi a Node.js. Pi is
+    /// a Node.js program (`#!/usr/bin/env node`) and a GUI app's PATH has no
+    /// node: Pi's installer can put its own in the data folder. Each is used
+    /// only when it exists and passes the trust rule.
+    public func pathFolders(env: [String: String], home: String) -> [String] {
+        guard self == .pi else { return [] }
+        let data = env["XDG_DATA_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? "\(home)/.local/share"
+        return ownFolders(home: home) + ["\(data)/pi-node/current/bin"]
+    }
+
+    /// How much of the status command's output is read. Pi's model list is
+    /// the picker's list: hundreds of rows of about 100 bytes, sorted by
+    /// provider, so a 64 KiB cut would drop every provider after it.
+    public var outputLimit: Int { self == .pi ? 1 << 20 : 64 * 1024 }
 
     /// What the card's button does.
     public var route: AgentRoute {
@@ -54,6 +110,9 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         case .claude: return .manual("Anthropic")
         // No Antigravity route yet; Gemini with a key is the nearest one.
         case .antigravity: return .manual("Gemini")
+        // Any model Pi is signed in to except a Claude plan, for the same
+        // reason: Pi's `anthropic` sign-in is never used (PiAgent.refusedProvider).
+        case .pi: return .provider(PiAgent.providerName)
         }
     }
 
@@ -63,6 +122,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         case .codex: return "Your ChatGPT plan through the Codex CLI. No API key."
         case .claude: return "Anthropic lets only its own apps use a Claude plan. Add an Anthropic API key instead."
         case .antigravity: return "Freefall cannot use Antigravity yet. A Gemini API key works today."
+        case .pi: return "Your Pi sign-ins, through the Pi CLI. No API key. Never a Claude plan."
         }
     }
 
@@ -72,6 +132,7 @@ public enum AgentCLI: String, CaseIterable, Sendable {
         case .codex: return "Use ChatGPT"
         case .claude: return "Add Anthropic key"
         case .antigravity: return "Add Gemini key"
+        case .pi: return "Use Pi"
         }
     }
 
@@ -96,6 +157,8 @@ public enum AgentCLI: String, CaseIterable, Sendable {
             return loggedIn ? .signedIn : .signedOut
         case .antigravity:
             return exitCode == 0 ? .signedIn : .signedOut
+        case .pi:
+            return PiAgent.classify(exitCode: exitCode, output: output)
         }
     }
 }
@@ -230,16 +293,19 @@ public enum AgentAccounts {
     /// check, a prompt) becomes `.timedOut` and never holds up the others.
     public static let timeout: TimeInterval = 5
 
-    /// The first trusted executable for `cli`, as `ChatGPTPlan.find` does for Codex.
+    /// The first trusted executable for `cli`, as `ChatGPTPlan.find` does for
+    /// Codex: the CLI's own install folders first (Pi's), then the usual ones,
+    /// then absolute PATH folders, each folder once.
     public static func find(_ cli: AgentCLI, path: String?, home: String, explicit: String? = nil,
                             nvmBins: [String] = [], cwd: String? = FileManager.default.currentDirectoryPath,
                             isTrusted: (String) -> Bool) -> String? {
-        if let explicit, !explicit.trimmingCharacters(in: .whitespaces).isEmpty {
+        // Without the blanks around it, as the brain's `find_pi` reads it.
+        if let explicit = explicit?.trimmingCharacters(in: Disclosure.specBlanks), !explicit.isEmpty {
             let p = (explicit as NSString).expandingTildeInPath
             return p.hasPrefix("/") && isTrusted(p) ? p : nil
         }
         var seen = Set<String>()
-        for dir in ChatGPTPlan.candidateDirectories(home: home, nvmBins: nvmBins)
+        for dir in cli.ownFolders(home: home) + ChatGPTPlan.candidateDirectories(home: home, nvmBins: nvmBins)
             + ChatGPTPlan.pathDirectories(path, cwd: cwd)
         where dir.hasPrefix("/") && seen.insert(dir).inserted {
             let candidate = (dir as NSString).appendingPathComponent(cli.binary)
@@ -249,26 +315,67 @@ public enum AgentAccounts {
     }
 
     /// Environment variables a CLI keeps besides `ChatGPTPlan.childEnvironment`'s:
-    /// where it keeps its own settings. Never a key.
-    static let configVariables = ["CLAUDE_CONFIG_DIR"]
+    /// where it keeps its own settings (Pi's launcher also finds its own
+    /// Node.js through XDG_DATA_HOME), and the extra certificate file a
+    /// Node.js CLI such as Pi trusts behind a proxy that re-signs TLS (a path,
+    /// as `_CONFIG_VARS` in src/freefall/accounts.py keeps it). Never a key.
+    static let configVariables = ["CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS"]
 
-    /// The status of one CLI: find it, run its status command, classify.
-    public static func check(_ cli: AgentCLI, env: [String: String], home: String, nvmBins: [String] = [],
-                             timeout: TimeInterval = timeout,
-                             isTrusted: (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) }) -> AgentAccount {
-        let explicit = cli.explicitVariable.flatMap { env[$0] }
+    /// What one status command gave.
+    enum Reply: Equatable {
+        case missing, timedOut
+        case answered(CLIProbe.Result)
+    }
+
+    /// Find `cli` and run its status command with the trimmed environment.
+    /// `configText`: the brain's config file, for an explicit `pi_bin`.
+    static func ask(_ cli: AgentCLI, env: [String: String], configText: String?, home: String, nvmBins: [String],
+                    timeout: TimeInterval, isTrusted: (String) -> Bool) -> Reply {
+        let explicit = cli.explicitPath(env: env, configText: configText)
         guard let exe = find(cli, path: env["PATH"], home: home, explicit: explicit, nvmBins: nvmBins, isTrusted: isTrusted)
         else { return .missing }
-        var child = ChatGPTPlan.childEnvironment(env, codex: exe, home: home, nvmBins: nvmBins)
+        var child = ChatGPTPlan.childEnvironment(env, codex: exe, home: home, nvmBins: nvmBins,
+                                                 extraFolders: cli.pathFolders(env: env, home: home))
         for k in configVariables { if let v = env[k] { child[k] = v } }
-        guard let r = CLIProbe.run(exe, cli.statusArguments, environment: child, directory: home, timeout: timeout)
+        child.merge(cli.fixedEnvironment) { $1 }
+        guard let r = CLIProbe.run(exe, cli.statusArguments, environment: child, directory: home, timeout: timeout,
+                                   limit: cli.outputLimit)
         else { return .timedOut }
-        return cli.classify(exitCode: r.exitCode, output: r.output)
+        return .answered(r)
+    }
+
+    /// The status of one CLI: find it, run its status command, classify.
+    public static func check(_ cli: AgentCLI, env: [String: String], configText: String? = nil, home: String,
+                             nvmBins: [String] = [], timeout: TimeInterval = timeout,
+                             isTrusted: (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) }) -> AgentAccount {
+        switch ask(cli, env: env, configText: configText, home: home, nvmBins: nvmBins, timeout: timeout,
+                   isTrusted: isTrusted) {
+        case .missing: return .missing
+        case .timedOut: return .timedOut
+        case .answered(let r): return cli.classify(exitCode: r.exitCode, output: r.output)
+        }
+    }
+
+    /// Pi's status, and from the same answer the models Freefall may use
+    /// through it (`provider/id`, for the model picker): empty unless signed in.
+    /// `configText`: the brain's config file, whose `pi_bin` names the Pi to ask.
+    public static func checkPi(env: [String: String], configText: String? = nil, home: String, nvmBins: [String] = [],
+                               timeout: TimeInterval = timeout,
+                               isTrusted: (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) })
+        -> (AgentAccount, [String]) {
+        switch ask(.pi, env: env, configText: configText, home: home, nvmBins: nvmBins, timeout: timeout,
+                   isTrusted: isTrusted) {
+        case .missing: return (.missing, [])
+        case .timedOut: return (.timedOut, [])
+        case .answered(let r):
+            let account = AgentCLI.pi.classify(exitCode: r.exitCode, output: r.output)
+            return (account, account == .signedIn ? PiAgent.usableModels(output: r.output) : [])
+        }
     }
 
     /// Every CLI at once; returns when all answered or ran out of time.
-    public static func detect(_ clis: [AgentCLI] = AgentCLI.allCases, env: [String: String], home: String,
-                              nvmBins: [String] = [], timeout: TimeInterval = timeout,
+    public static func detect(_ clis: [AgentCLI] = AgentCLI.allCases, env: [String: String], configText: String? = nil,
+                              home: String, nvmBins: [String] = [], timeout: TimeInterval = timeout,
                               isTrusted: @escaping @Sendable (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) })
         -> [AgentCLI: AgentAccount] {
         let lock = NSLock()
@@ -278,7 +385,8 @@ public enum AgentAccounts {
         for cli in clis {
             group.enter()
             Thread.detachNewThread {
-                let r = check(cli, env: env, home: home, nvmBins: nvmBins, timeout: timeout, isTrusted: isTrusted)
+                let r = check(cli, env: env, configText: configText, home: home, nvmBins: nvmBins, timeout: timeout,
+                              isTrusted: isTrusted)
                 lock.lock()
                 out[cli] = r
                 lock.unlock()

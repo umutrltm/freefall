@@ -46,6 +46,7 @@ enum SelfTest {
         let state = AppState.shared
         state.brainKeys = { _ in [:] }
         state.savedKeyAccounts = { [] }
+        state.checkPi = { (.missing, []) }  // the agent page never runs the user's Pi
         state.quietSessions = true
         state.brain.logURL = out.appendingPathComponent("brain.log")
         result = ["bundle": Bundle.main.bundlePath, "port": port, "ok": false]

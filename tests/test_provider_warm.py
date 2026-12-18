@@ -1,7 +1,8 @@
-"""Warm only the selected path: a session with the Codex planner starts its
-app-server when it opens, so the first request does not wait for it. One
-app-server, never two; nothing about the screen is sent; closing the session
-mid-start leaves no process; other planners start nothing. Stub Codex only."""
+"""Warm only the selected path: a session with the Codex or Pi planner starts
+its process when it opens (Pi's model is checked too), so the first request
+does not wait for it. One process, never two; nothing about the screen is
+sent; closing the session mid-start leaves no process; other planners start
+nothing. Stub Codex and stub Pi only."""
 
 import asyncio
 import json
@@ -16,9 +17,11 @@ from websockets.asyncio.server import unix_serve
 
 import pytest
 from test_chatgpt_provider import STUB, _ignore_real_codex_install, jpeg_frame, send  # noqa: F401  (autouse fixture)
+from test_pi_provider import STUB as PI_STUB
+from test_pi_provider import _hide_real_pi  # noqa: F401  (autouse fixture)
 
 from freefall.config import Config
-from freefall.providers import chatgpt
+from freefall.providers import chatgpt, pi
 from freefall.server import Hub
 from freefall.server import session as session_mod
 
@@ -171,3 +174,87 @@ def test_other_planners_start_nothing(monkeypatch):
     for provider in ("fake:demo", "openai:gpt-6-luna", "openrouter:google/gemini-3.1-flash-lite"):
         assert asyncio.run(session(Hub(Config(provider=provider, decider="fake")), work)) is None
     assert built == []
+
+
+# ------------------------------------------------------------------------------- Pi
+@pytest.fixture
+def pi_stub(tmp_path):
+    """tests/pi_stub.py as a `pi` executable, its settings in a file (Pi gets a trimmed environment)."""
+    exe = tmp_path / "pibin" / "pi"
+    exe.parent.mkdir()
+    settings = tmp_path / "pi-settings.json"
+    log = tmp_path / "pi.jsonl"
+    exe.write_text(
+        f"#!{sys.executable}\nimport json, os, runpy\n"
+        f"os.environ.update(json.load(open({str(settings)!r}, encoding='utf-8')))\n"
+        f"runpy.run_path({str(PI_STUB)!r}, run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+
+    def start_ms(ms):
+        settings.write_text(json.dumps({"PI_STUB_LOG": str(log), "PI_STUB_START_MS": str(ms)}), encoding="utf-8")
+
+    start_ms(0)
+
+    def entries():
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+    return SimpleNamespace(exe=str(exe), entries=entries, home=tmp_path, start_ms=start_ms)
+
+
+def pi_starts(stub):
+    return [e for e in stub.entries() if e.get("argv", [None])[:2] == ["--mode", "rpc"]]
+
+
+def pi_config(stub, provider="pi:openai-codex/gpt-6-luna"):
+    return Config(provider=provider, decider="local", pi_bin=stub.exe, data_dir=str(stub.home / "data"))
+
+
+def test_pi_starts_and_is_checked_when_the_session_opens_and_serves_the_first_task(pi_stub):
+    pi_stub.start_ms(int(START_S * 1000))
+
+    async def work(ws, s):
+        assert s.warming is not None
+        await asyncio.wait_for(asyncio.shield(s.warming), 30)
+        assert len(pi_starts(pi_stub)) == 1  # started and checked before any request
+        received = [e["in"]["type"] for e in pi_stub.entries() if "in" in e]
+        assert received == ["get_state", "get_available_models"]  # nothing about the screen
+        return await run_task(ws)
+
+    async def go():
+        try:
+            return await session(Hub(pi_config(pi_stub)), work)
+        finally:
+            await pi.close_all()
+
+    first, state = asyncio.run(go())
+    assert state == "done" and len(pi_starts(pi_stub)) == 1
+    assert first < START_S, f"first command {first * 1000:.0f} ms: the {START_S:.0f} s start was not hidden"
+
+
+def test_closing_the_session_while_pi_starts_leaves_no_pi(pi_stub):
+    pi_stub.start_ms(3000)
+
+    async def work(ws, s):
+        await asyncio.sleep(0.3)
+        assert s.warming is not None and not s.warming.done()
+        return s
+
+    async def go():
+        s = await session(Hub(pi_config(pi_stub)), work)
+        await asyncio.wait({s.warming}, timeout=10)
+        assert s.warming.done()
+        return dict(pi._CLIENTS), set(chatgpt._LIVE_PIDS)
+
+    clients, live = asyncio.run(go())
+    assert clients == {} and live == set()
+
+
+def test_a_claude_plan_through_pi_warms_nothing(pi_stub):
+    async def work(ws, s):
+        await asyncio.wait({s.warming}, timeout=10)
+        return s.warming.exception()
+
+    error = asyncio.run(session(Hub(pi_config(pi_stub, "pi:anthropic/claude-haiku-4-5")), work))
+    assert error is None and pi_stub.entries() == []  # refused before Pi starts; the warm-up only logs it

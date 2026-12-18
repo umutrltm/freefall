@@ -66,6 +66,25 @@ struct BrainReportedRecipientsTests {
         #expect(state.status == .connected && state.session === s)
     }
 
+    /// Pi: the brain the app started reports the spec it got (`pi:<model>`),
+    /// which names the same company as the settings, so it connects without
+    /// asking again. An empty model field starts Pi's default model (OpenAI),
+    /// and a model pasted as the brain spec is that model.
+    @Test func aPiBrainConnectsWithoutAskingAgain() {
+        for (model, name) in [("openrouter/google/gemini-3.1-flash-lite", "OpenRouter (Google model)"),
+                              ("openai-codex/gpt-6-luna:low", "OpenAI"),
+                              ("github-copilot/claude-sonnet-5", "GitHub (Anthropic model)"),
+                              ("", "OpenAI"), (" ", "OpenAI"), ("pi:openai-codex/gpt-6-luna", "OpenAI")] {
+            let spec = BrainLaunch.spec(provider: PiAgent.providerName, model: model)
+            let (state, s, disclosed) = connected(SessionCreated(
+                session: "s-pi", provider: spec, decider: "local", stt: "off", voice_local: false),
+                provider: PiAgent.providerName, model: model)
+            #expect(state.recipients(includeLive: false) == [name])
+            #expect(state.disclosureAccepted && disclosed() == 0, "\(model)")
+            #expect(state.status == .connected && state.session === s)
+        }
+    }
+
     @Test func aBrainThatStaysHereConnects() {
         let (state, s, disclosed) = connected(SessionCreated(
             session: "s-loc", provider: "ollama:qwen2.5vl:7b", decider: "local",

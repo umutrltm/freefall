@@ -67,5 +67,21 @@ import Testing
         #expect(ModelChoice.providerAfterChatGPTOff(previous: ChatGPTPlan.providerName) == ModelChoice.defaultProvider)
         #expect(ModelChoice.providerAfterChatGPTOff(previous: "Anthropic") == "Anthropic")
         #expect(ModelChoice.providerAfterChatGPTOff(previous: "gone") == ModelChoice.defaultProvider)
+        #expect(ModelChoice.providerAfterChatGPTOff(previous: PiAgent.providerName) == PiAgent.providerName)
+    }
+
+    @Test func turningPiOffNeverGoesBackToDemoOrPi() {
+        #expect(ModelChoice.providerAfterPiOff(previous: "Demo") == ModelChoice.defaultProvider)
+        #expect(ModelChoice.providerAfterPiOff(previous: nil) == ModelChoice.defaultProvider)
+        #expect(ModelChoice.providerAfterPiOff(previous: PiAgent.providerName) == ModelChoice.defaultProvider)
+        #expect(ModelChoice.providerAfterPiOff(previous: "Anthropic") == "Anthropic")
+        #expect(ModelChoice.providerAfterPiOff(previous: ChatGPTPlan.providerName) == ChatGPTPlan.providerName)
+    }
+
+    /// Pi is never picked for a new user, even signed in: its company is the user's choice.
+    @Test func piIsNeverTheFirstModel() {
+        let first = ModelChoice.firstWorking(keySaved: { _ in false }, chatgpt: .missing, ollamaModels: [])
+        #expect(first.provider == "Demo")
+        #expect(!ModelChoice.keyedProviders.contains { $0.name == PiAgent.providerName })
     }
 }

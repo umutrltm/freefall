@@ -13,6 +13,7 @@ private func freshState(suite: String = "ai.freefall.app.first-model-tests") -> 
     let s = AppState(store: store)
     s.keyIsSaved = { _ in false }
     s.checkCodexSignIn = { done in done() }  // no `codex` process in tests
+    s.checkPi = { (.missing, []) }  // nor `pi`
     s.listOllamaModels = { done in done([]) }  // no network in tests
     s.applyBrainSettings = {}
     return (s, store)
@@ -53,6 +54,25 @@ private func freshState(suite: String = "ai.freefall.app.first-model-tests") -> 
     while !finished, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     #expect(s.provider == "Local")
     #expect(s.model == "qwen2.5vl:7b")
+}
+
+/// Pi is never picked for the user, even signed in, and the pick never runs
+/// it: the company behind a Pi model is the user's choice.
+@MainActor @Test func piIsNeverPickedForANewUser() {
+    let (s, _) = freshState()
+    var asked = 0
+    s.checkPi = {
+        asked += 1
+        return (.signedIn, [PiAgent.defaultModel])
+    }
+    s.usePiAnswer(.signedIn, models: [PiAgent.defaultModel])
+    var finished = false
+    s.pickFirstModel { finished = true }
+    let deadline = Date().addingTimeInterval(2)
+    while !finished, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    #expect(finished)
+    #expect(s.provider == "Demo" && s.providerPickedForMe)
+    #expect(asked == 0)
 }
 
 @MainActor @Test func aProviderTheUserChoseIsNeverReplaced() {
@@ -149,6 +169,7 @@ private func freshState(suite: String = "ai.freefall.app.first-model-tests") -> 
     let s = AppState(store: store)
     s.keyIsSaved = { _ in false }
     s.checkCodexSignIn = { done in done() }
+    s.checkPi = { (.missing, []) }
     s.listOllamaModels = { done in done([]) }
     s.applyBrainSettings = {}
     return s

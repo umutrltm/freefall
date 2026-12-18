@@ -1,8 +1,9 @@
 """Agent CLIs signed in on this computer ("Signed in on this Mac").
 
 Runs each CLI's own status command, all at once, each with its own
-deadline: `codex login status`, `claude auth status`, `agy login --status`.
-Same boundary as the ChatGPT plan provider (providers/chatgpt.py):
+deadline: `codex login status`, `claude auth status`, `agy login --status`,
+`pi --list-models --offline --no-extensions --no-approve`. Same boundary as
+the ChatGPT plan provider (providers/chatgpt.py):
 
 - The CLI is found in the usual install folders, then absolute PATH folders
   (never empty, relative or current-folder entries), and run only if
@@ -12,10 +13,12 @@ Same boundary as the ChatGPT plan provider (providers/chatgpt.py):
   tokens; the CLI keeps its own state. The output is reduced to a category and
   dropped (it can hold an email address or a masked key).
 
-Only a ChatGPT sign-in can be used as a model today (`chatgpt:`). Anthropic's
-terms do not let other apps route requests through a Claude Free, Pro, Max or
-Ultra plan, so a signed-in Claude Code leads to an Anthropic API key instead.
-There is no Antigravity route yet. Kept in step with
+Two sign-ins can be used as a model today: ChatGPT through the Codex CLI
+(`chatgpt:`), and the providers Pi is signed in to through the Pi CLI (`pi:`).
+Anthropic's terms do not let other apps route requests through a Claude Free,
+Pro, Max or Ultra plan, so a signed-in Claude Code leads to an Anthropic API
+key instead, and Pi's own Claude sign-in is never used. There is no
+Antigravity route yet. Kept in step with
 app/Sources/FreefallCore/AgentAccounts.swift.
 """
 
@@ -30,10 +33,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .providers import chatgpt
+from .providers import chatgpt, pi
 
 TIMEOUT = 5.0  # seconds per status command
 LIMIT = 64 * 1024  # bytes of output read, at most
+# `pi --list-models` prints a row of about 100 bytes per model: a Pi signed in
+# to a few large catalogues (OpenRouter, Vercel AI Gateway) passes 64 KiB.
+PI_LIMIT = 1024 * 1024
 
 SIGNED_IN, API_KEY_ONLY, SIGNED_OUT, UNKNOWN, TIMED_OUT, MISSING = (
     "signed-in",
@@ -74,6 +80,20 @@ def _classify_exit(code: int, text: str) -> str:
     return SIGNED_IN if code == 0 else SIGNED_OUT
 
 
+def _classify_pi(code: int, text: str) -> str:
+    """`pi --list-models` prints a table of the models whose provider Pi has a
+    sign-in or key for (model names only, never the sign-in). Signed in means
+    at least one of them is a model Freefall would use: it takes images and is
+    not a Claude plan. Same rules as `PiAgent.classify` in the app."""
+    if code != 0 or "env: node" in text:  # 127: Pi's launcher found no Node.js
+        return UNKNOWN
+    if pi.usable_models(text):
+        return SIGNED_IN
+    if pi.model_rows(text) or pi.has_table(text) or "No models available" in text:
+        return SIGNED_OUT
+    return UNKNOWN
+
+
 @dataclass(frozen=True)
 class AgentCLI:
     id: str
@@ -82,6 +102,8 @@ class AgentCLI:
     account: str  # what the account is called
     route: str  # what using it means in Freefall
     classify: Callable[[int, str], str]
+    env: tuple[tuple[str, str], ...] = ()  # set for this CLI's status command
+    limit: int = LIMIT  # bytes of its output read, at most
 
 
 CLIS = (
@@ -102,9 +124,22 @@ CLIS = (
         "a Gemini API key (no Antigravity route yet)",
         _classify_exit,
     ),
+    AgentCLI(
+        "pi",
+        "pi",
+        ("--list-models", "--offline", "--no-extensions", "--no-approve"),
+        "Pi",
+        "provider pi: (no API key; any model Pi is signed in to except a Claude plan)",
+        _classify_pi,
+        tuple(pi.FIXED_ENV.items()),
+        limit=PI_LIMIT,
+    ),
 )
 
-_CONFIG_VARS = ("CLAUDE_CONFIG_DIR",)  # where a CLI keeps its own settings; never a key
+# Where a CLI keeps its own settings (Pi's launcher finds its Node.js under
+# XDG_DATA_HOME), and the extra certificate file Node.js CLIs read behind a
+# proxy that re-signs TLS (a path); never a key, never NODE_OPTIONS.
+_CONFIG_VARS = ("CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS")
 
 
 def find(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = None) -> str | None:
@@ -114,6 +149,8 @@ def find(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = N
     env = os.environ if env is None else env
     if cli.id == "codex":
         return chatgpt.find_codex(None, env=env, home=home)
+    if cli.id == "pi":
+        return pi.find_pi(None, env=env, home=home)
     seen: set[str] = set()
     for folder in [*chatgpt._candidate_dirs(home or Path.home()), *chatgpt._path_dirs(env)]:
         if folder in seen or not chatgpt._safe_owner(Path(folder)):
@@ -125,9 +162,12 @@ def find(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = N
     return None
 
 
-def run_status(argv: list[str], env: dict[str, str], cwd: str, timeout: float = TIMEOUT) -> tuple[int, str] | None:
-    """(exit code, output) or None when it could not start or ran past `timeout`.
-    The CLI runs in its own process group, so a child it left behind is stopped too."""
+def run_status(
+    argv: list[str], env: dict[str, str], cwd: str, timeout: float = TIMEOUT, limit: int = LIMIT
+) -> tuple[int, str] | None:
+    """(exit code, first `limit` bytes of output) or None when it could not
+    start or ran past `timeout`. The CLI runs in its own process group, so a
+    child it left behind is stopped too."""
     try:
         p = subprocess.Popen(
             argv,
@@ -156,7 +196,7 @@ def run_status(argv: list[str], env: dict[str, str], cwd: str, timeout: float = 
         except subprocess.TimeoutExpired:
             pass
         return None
-    return p.returncode, out[:LIMIT].decode("utf-8", "replace")
+    return p.returncode, out[:limit].decode("utf-8", "replace")
 
 
 def check(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = None, timeout: float = TIMEOUT) -> str:
@@ -166,12 +206,28 @@ def check(cli: AgentCLI, env: dict[str, str] | None = None, home: Path | None = 
     exe = find(cli, env, home)
     if not exe:
         return MISSING
+    return probe(cli, exe, env, home, timeout)
+
+
+def probe(cli: AgentCLI, exe: str, env: dict[str, str], home: Path, timeout: float = TIMEOUT) -> str:
+    """Run the status command of `exe`, a trusted path to `cli`, and keep
+    only its category: signed-in, api-key-only, signed-out, unknown or
+    timed-out."""
+    r = status_output(cli, exe, env, home, timeout)
+    return TIMED_OUT if r is None else cli.classify(*r)
+
+
+def status_output(
+    cli: AgentCLI, exe: str, env: dict[str, str], home: Path, timeout: float = TIMEOUT
+) -> tuple[int, str] | None:
+    """(exit code, output) of the status command of `exe`, a trusted path to
+    `cli`, in a trimmed environment, or None when it could not start or ran
+    past `timeout`. For a caller that needs more than the category: the
+    doctor reads Pi's model table (model names, never a sign-in)."""
     child = chatgpt.child_env(exe, env, home)
     child.update({k: env[k] for k in _CONFIG_VARS if k in env})
-    r = run_status([exe, *cli.args], child, str(home), timeout)
-    if r is None:
-        return TIMED_OUT
-    return cli.classify(*r)
+    child.update(cli.env)
+    return run_status([exe, *cli.args], child, str(home), timeout, cli.limit)
 
 
 def detect(

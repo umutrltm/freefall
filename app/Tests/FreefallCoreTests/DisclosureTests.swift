@@ -80,8 +80,11 @@ import Testing
     @Test func recipientsAreEveryCompanyThatGetsData() {
         // Planner, Live model and OpenAI (speech-to-text, safety check), once each.
         #expect(Disclosure.recipients(provider: "OpenAI", liveProvider: "openai-realtime:gpt-realtime", openAIKey: true) == ["OpenAI"])
+        // No model given: the brain starts OpenRouter's default model, an Anthropic one.
         #expect(Disclosure.recipients(provider: "OpenRouter", liveProvider: "gemini-live:gemini-4-live", openAIKey: true)
-            == ["OpenRouter", "Google", "OpenAI"])
+            == ["OpenRouter (Anthropic model)", "Google", "OpenAI"])
+        #expect(Disclosure.recipients(provider: "OpenRouter", model: "someone-new/model", liveProvider: "gemini-live:gemini-4-live",
+                                      openAIKey: true) == ["OpenRouter", "Google", "OpenAI"])
         #expect(Disclosure.recipients(provider: "Anthropic", liveProvider: nil, openAIKey: false) == ["Anthropic"])
         #expect(Disclosure.recipients(provider: "DeepSeek", model: "deepseek-flash", liveProvider: nil, openAIKey: false) == ["DeepSeek"])
         // Local and Demo models keep frames on the Mac.
@@ -116,6 +119,179 @@ import Testing
         #expect(Disclosure.menuBarTitle(capture: .screen, targetApp: nil,
                                         recipients: Disclosure.recipients(provider: ChatGPTPlan.providerName, liveProvider: nil,
                                                                           openAIKey: false)) == "Screen → OpenAI")
+    }
+
+    /// protocol/pi-disclosure-cases.json: who receives the screen for each
+    /// `pi:` model. The brain (src/freefall/config.py) and the Linux client
+    /// (clients/core/src/disclosure.rs) check the same file, so the three can
+    /// never name one Pi model differently.
+    struct PiCases: Decodable {
+        struct Case: Decodable {
+            let model: String
+            let name: String
+        }
+        let unknown: String
+        let cases: [Case]
+    }
+
+    static let piCases: PiCases = {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("protocol/pi-disclosure-cases.json")
+        guard let data = try? Data(contentsOf: url), let cases = try? JSONDecoder().decode(PiCases.self, from: data)
+        else { return PiCases(unknown: "", cases: []) }
+        return cases
+    }()
+
+    /// The model field is empty (or only ASCII blanks, the only ones trimmed
+    /// from a Pi model): the brain starts on Pi's default model.
+    static func emptyField(_ model: String) -> Bool { model.trimmingCharacters(in: PiAgent.spaces).isEmpty }
+
+    @Test func theSharedPiCasesAreRead() {
+        #expect(Self.piCases.cases.count >= 113, "protocol/pi-disclosure-cases.json was not read")
+        #expect(Self.piCases.unknown == Disclosure.unknownPiCompany)
+        // Every Pi provider this app knows has a case, so the table cannot gain one the others do not name.
+        let providers = Set(Self.piCases.cases.compactMap { PiAgent.providerAndModel($0.model)?.provider })
+        for id in PiAgent.companies.keys { #expect(providers.contains(id), "\(id) has no case in pi-disclosure-cases.json") }
+    }
+
+    /// Pi only runs on this Mac: the screen goes to the company behind the Pi
+    /// model's provider (and, for a gateway, the model's maker). The spec, a
+    /// structured decider and the settings name the same company, or every
+    /// brain the app starts would ask again.
+    @Test func everySharedPiCaseNamesTheSameCompany() {
+        var doubled = 0
+        for c in Self.piCases.cases {
+            #expect(Disclosure.recipient(spec: "pi:" + c.model) == c.name, "\(c.model.debugDescription)")
+            #expect(Disclosure.piCompany(model: c.model) == c.name, "\(c.model.debugDescription)")
+            #expect(Disclosure.deciderCompany("structured:pi:" + c.model) == c.name, "\(c.model.debugDescription)")
+            #expect(Disclosure.recipient(spec: "structured:pi:" + c.model) == c.name, "\(c.model.debugDescription)")
+            guard !Self.emptyField(c.model) else { continue }
+            // The model field: the app drops one pasted `pi:` (BrainLaunch.launchModel) and the brain one
+            // more, so a field with two runs, and is named as, the model without both.
+            let once = PiAgent.withoutSpecPrefix(c.model.trimmingCharacters(in: PiAgent.spaces))
+            let runs = PiAgent.withoutSpecPrefix(once)
+            if runs != once { doubled += 1 }
+            let name = runs == once ? c.name : Self.piCases.cases.first { $0.model == runs }?.name
+            #expect(Disclosure.plannerName(provider: PiAgent.providerName, model: c.model) == name, "\(c.model.debugDescription)")
+            #expect(Disclosure.notesRecipient(provider: PiAgent.providerName, model: c.model, localBaseURL: nil) == name)
+        }
+        #expect(doubled == 2, "only the two cases with a doubly pasted prefix")
+        #expect(Disclosure.plannerName(provider: PiAgent.providerName, model: "pi:pi:openai-codex/gpt-6-luna") == "OpenAI")
+        #expect(BrainLaunch.spec(provider: PiAgent.providerName, model: "pi:pi:openai-codex/x") == "pi:pi:openai-codex/x")
+        // A third prefix leaves the provider id `pi:openai-codex`, which the brain refuses: named by that id.
+        #expect(Disclosure.plannerName(provider: PiAgent.providerName, model: "pi:pi:pi:openai-codex/x") == "pi:openai-codex")
+    }
+
+    /// A spec is split as the brain splits it: at the first ":" code point,
+    /// with only the vendor trimmed (the inner one too for `structured:`).
+    /// A Pi model is the raw text after the ":", trimmed of ASCII blanks only
+    /// (parity-docs2/F1, F3).
+    @Test func aSpecIsSplitAsTheBrainSplitsIt() {
+        // A ":" followed by a combining mark is one Character but two code points.
+        for mark in ["\u{301}", "\u{200D}", "\u{200C}", "\u{FE0F}", "\u{20E3}"] {
+            let spec = "pi:" + mark + "openai-codex/gpt-6-luna"
+            #expect(Disclosure.recipient(spec: spec) == mark + "openai-codex", "\(spec.debugDescription)")
+            #expect(Disclosure.deciderCompany("structured:" + spec) == mark + "openai-codex", "\(spec.debugDescription)")
+            #expect(Disclosure.recipient(spec: "structured:" + spec) == mark + "openai-codex")
+        }
+        // U+200B is not a blank for the brain: Pi gets it as the model id.
+        #expect(Disclosure.recipient(spec: "pi:openai-codex/\u{200B}") == "OpenAI")
+        #expect(Disclosure.deciderCompany("structured:pi:openai-codex/\u{200B}") == "OpenAI")
+        // Only the vendors are trimmed: the brain runs these.
+        for spec in ["structured: pi:openai-codex/x", "structured:pi :openai-codex/x", " structured : PI:openai-codex/x"] {
+            #expect(Disclosure.deciderCompany(spec) == "OpenAI", "\(spec)")
+            #expect(Disclosure.recipient(spec: spec) == "OpenAI", "\(spec)")
+        }
+        #expect(Disclosure.deciderCompany("structured: gemini:gemini-3.1-flash-lite") == "Google")
+        #expect(Disclosure.deciderCompany("structured: openai:gpt-6-luna") == nil)
+        // Every other vendor keeps the brain's trimming of the rest.
+        #expect(Disclosure.recipient(spec: " openrouter : google/gemini-3.1-flash-lite\u{A0}") == "OpenRouter (Google model)")
+        #expect(Disclosure.recipient(spec: "structured: openrouter:\u{1C}google/x") == "OpenRouter (Google model)")
+        #expect(Disclosure.recipient(spec: "jev: openrouter:typesafe/jev-1.14") == "OpenRouter")
+        #expect(Disclosure.recipient(spec: " \u{A0}") == nil && Disclosure.deciderCompany("\u{3000}") == nil)
+    }
+
+    /// The settings name the company of the model the brain the app starts
+    /// really runs, so the spec it reports never makes the app ask again. An
+    /// empty field starts Pi's default model, whose company is OpenAI.
+    @Test func thePlannerIsNamedByTheSpecTheBrainGets() {
+        for c in Self.piCases.cases {
+            let spec = BrainLaunch.spec(provider: PiAgent.providerName, model: c.model)
+            let planner = Disclosure.plannerName(provider: PiAgent.providerName, model: c.model)
+            #expect(planner == Disclosure.recipient(spec: spec), "\(c.model) -> \(spec)")
+            let brain = Disclosure.recipients(provider: PiAgent.providerName, model: c.model, liveProvider: nil, openAIKey: false,
+                                              brainSpecs: [spec, "local", "off"])
+            #expect(brain.count == 1 && brain.first == planner, "\(c.model): \(brain)")
+        }
+        for empty in ["", "  ", "\n", " \t "] {
+            #expect(BrainLaunch.spec(provider: PiAgent.providerName, model: empty) == "pi:" + PiAgent.defaultModel)
+            #expect(Disclosure.plannerName(provider: PiAgent.providerName, model: empty) == "OpenAI", "\(empty.debugDescription)")
+        }
+        #expect(Disclosure.plannerName(provider: PiAgent.providerName, model: nil) == "OpenAI")
+        #expect(Disclosure.company(vendor: "pi") == Disclosure.unknownPiCompany)
+        // Every provider: an empty field is the provider's default model, named as the brain will report it.
+        for p in BrainLaunch.providers {
+            for model in [nil, "", " "] as [String?] {
+                #expect(Disclosure.plannerName(provider: p.name, model: model)
+                        == Disclosure.recipient(spec: BrainLaunch.spec(provider: p.name, model: model ?? "")), "\(p.name)")
+            }
+        }
+        #expect(Disclosure.plannerName(provider: "OpenRouter", model: "") == "OpenRouter (Anthropic model)")
+    }
+
+    /// Nothing about Pi reads as "stays on this Mac", and Pi itself is never named as a company.
+    @Test func aPiModelNeverStaysOnThisMac() {
+        for c in Self.piCases.cases {
+            let model = c.model
+            let r = Disclosure.recipients(provider: PiAgent.providerName, model: model, liveProvider: nil, openAIKey: false)
+            #expect(r.count == 1 && !r.contains("Pi") && !r.contains("pi"), "\(model)")
+            #expect(!Disclosure.firstRun(recipients: r).contains("on this Mac only"), "\(model)")
+            #expect(Disclosure.firstRun(provider: PiAgent.providerName, model: model, liveProvider: "gemini-live:x", liveOn: false,
+                                        openAIKey: false).hasPrefix("Freefall sends your screen"), "\(model)")
+            #expect(Disclosure.menuBarTitle(capture: .screen, targetApp: nil, recipients: r) != "Stays on this Mac", "\(model)")
+            #expect(!Disclosure.appNotesLine(recipient: Disclosure.notesRecipient(provider: PiAgent.providerName, model: model,
+                                                                                    localBaseURL: nil)).contains("stay on this Mac"))
+        }
+        // A new Pi company asks again before anything goes there.
+        let consent = Disclosure.Consent(accepted: ["OpenAI"])
+        #expect(consent.covers(Disclosure.recipients(provider: PiAgent.providerName, model: "openai-codex/gpt-6-luna",
+                                                     liveProvider: nil, openAIKey: false)))
+        #expect(consent.unaccepted(Disclosure.recipients(provider: PiAgent.providerName, model: "github-copilot/gpt-5",
+                                                         liveProvider: nil, openAIKey: false)) == ["GitHub (OpenAI model)"])
+    }
+
+    /// A model pasted as the brain spec (`pi:openai-codex/gpt-6-luna`, as the
+    /// README and the brain's errors write it) is the same model: the brain
+    /// gets it with one `pi:`, and it is named by its company.
+    @Test func aModelPastedAsTheBrainSpecIsTheSameModel() {
+        for (typed, spec) in [("pi:openai-codex/gpt-6-luna", "pi:openai-codex/gpt-6-luna"),
+                              ("PI:openrouter/google/gemini-3.1-flash-lite", "pi:openrouter/google/gemini-3.1-flash-lite"),
+                              (" Pi: github-copilot/claude-sonnet-4.5 ", "pi:github-copilot/claude-sonnet-4.5"),
+                              ("pi:", "pi:"), ("pi:openai-codex", "pi:openai-codex")] {
+            #expect(BrainLaunch.spec(provider: PiAgent.providerName, model: typed) == spec, "\(typed)")
+        }
+        #expect(Disclosure.plannerName(provider: PiAgent.providerName, model: "pi:openai-codex/gpt-6-luna") == "OpenAI")
+        // Only Pi's own prefix, and only for Pi.
+        #expect(BrainLaunch.spec(provider: "OpenRouter", model: "pi:x/y") == "openrouter:pi:x/y")
+        #expect(PiAgent.withoutSpecPrefix("pinned/model") == "pinned/model")
+        #expect(PiAgent.withoutSpecPrefix("openai-codex/pi:x") == "openai-codex/pi:x")
+    }
+
+    /// Routed models: the model's maker is the id's first segment, with
+    /// OpenRouter's `~` latest-aliases and Vercel's own prefixes.
+    @Test func routedModelsNameTheMakerOfAliasesAndVercelsPrefixes() {
+        #expect(Disclosure.recipient(spec: "openrouter:~anthropic/claude-sonnet-latest") == "OpenRouter (Anthropic model)")
+        #expect(Disclosure.plannerName(provider: "OpenRouter", model: "~google/gemini-pro-latest") == "OpenRouter (Google model)")
+        #expect(Disclosure.recipient(spec: "openrouter:~recursive/flint-latest:free") == "OpenRouter")
+        #expect(Disclosure.recipient(spec: "openrouter:/google/x") == "OpenRouter", "the first segment is empty")
+        #expect(Disclosure.recipient(spec: "vercel:spacexai/grok-4.20-non-reasoning") == "Vercel (xAI model)")
+        #expect(Disclosure.recipient(spec: "vercel:alibaba/qwen3-vl") == "Vercel (Alibaba Cloud model)")
+        #expect(Disclosure.recipient(spec: "vercel:zai/glm-4.6") == "Vercel (Zhipu AI model)")
+        // A model family is read only for a Pi gateway, never for a routed spec's bare id.
+        #expect(Disclosure.recipient(spec: "openrouter:claude-x") == "OpenRouter")
+        #expect(Disclosure.modelCompany("claude-x") == nil && Disclosure.familyCompany("claude-x") == "Anthropic")
+        #expect(Disclosure.familyCompany("o4-mini") == "OpenAI" && Disclosure.familyCompany("o10-mini") == nil)
+        #expect(Disclosure.familyCompany("gpt4o") == nil && Disclosure.familyCompany("mystery-model") == nil)
     }
 
     /// Picking DeepSeek (planner, and push to talk when no OpenAI key is

@@ -38,6 +38,12 @@ enum OnboardingRender {
         Dictionary(uniqueKeysWithValues: AgentCLI.allCases.map { ($0, signedIn.contains($0) ? .signedIn : .missing) })
     }
 
+    /// A Pi signed in to a ChatGPT plan and an OpenRouter key, as its model list would say.
+    static func signedInPi(_ s: AppState) {
+        s.piAccount = .signedIn
+        s.piModels = ["openai-codex/gpt-6-luna", "openai-codex/gpt-6.1-terra", "openrouter/google/gemini-3.1-flash-lite"]
+    }
+
     /// A fake installer state: `ready` installed, `downloading` at `progress`.
     nonisolated static func speech(ready: [String] = [], downloading: String? = nil, progress: Double = 0) -> SpeechInstall {
         var s = SpeechInstall()
@@ -48,14 +54,28 @@ enum OnboardingRender {
 
     static let shots: [Shot] = [
         Shot(name: "1-agent", step: .agent) { s in
-            s.agentAccounts = accounts([.codex, .claude, .antigravity])
+            s.agentAccounts = accounts([.codex, .claude, .antigravity, .pi])
             s.chatgptSignIn = .chatgpt
+            signedInPi(s)
         },
         Shot(name: "1-agent-chatgpt", step: .agent) { s in
             s.agentAccounts = accounts([.codex, .claude])
             s.chatgptSignIn = .chatgpt
             s.provider = ChatGPTPlan.providerName
             s.model = "default"
+        },
+        Shot(name: "1-agent-pi", step: .agent) { s in
+            s.agentAccounts = accounts([.codex, .pi])
+            s.chatgptSignIn = .chatgpt
+            signedInPi(s)
+            s.provider = PiAgent.providerName
+            s.model = "openrouter/google/gemini-3.1-flash-lite"
+        },
+        Shot(name: "1-agent-pi-login", step: .agent) { s in
+            s.agentAccounts = accounts([.codex])
+            s.agentAccounts[.pi] = .signedOut
+            s.chatgptSignIn = .chatgpt
+            s.piAccount = .signedOut
         },
         Shot(name: "1-agent-manual", step: .agent, keyCheck: .done(.refused)) { s in
             s.agentAccounts = accounts([])
@@ -89,6 +109,8 @@ enum OnboardingRender {
         s.provider = "OpenAI"
         s.model = "gpt-6-luna"
         s.chatgptSignIn = .missing
+        s.piAccount = .missing
+        s.piModels = []
         s.agentAccounts = accounts([])
         s.speechModel = ""
         s.captureMode = .screen
@@ -115,6 +137,7 @@ enum OnboardingRender {
         HistoryStore.enabled = false
         defer { store.removePersistentDomain(forName: suite) }
         let state = AppState.shared
+        state.checkPi = { (.missing, []) }  // no Pi process runs while rendering
         var ok = true
         for shot in shots {
             for scheme in [ColorScheme.light, .dark] {

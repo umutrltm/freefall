@@ -134,8 +134,19 @@ public enum ModelChoice {
     /// Turning "Use my ChatGPT plan" off restores the provider from before,
     /// but never the Demo model (the user already chose a real one).
     public static func providerAfterChatGPTOff(previous: String?) -> String {
+        providerAfter(turningOff: ChatGPTPlan.providerName, previous: previous)
+    }
+
+    /// Turning "Use Pi" off: the same rule.
+    public static func providerAfterPiOff(previous: String?) -> String {
+        providerAfter(turningOff: PiAgent.providerName, previous: previous)
+    }
+
+    /// The provider from before `option` was turned on, unless it is gone,
+    /// the Demo model or `option` itself: then the default provider.
+    static func providerAfter(turningOff option: String, previous: String?) -> String {
         guard let previous, BrainLaunch.providers.contains(where: { $0.name == previous }),
-              !BrainLaunch.provider(named: previous).scripted, previous != ChatGPTPlan.providerName
+              !BrainLaunch.provider(named: previous).scripted, previous != option
         else { return defaultProvider }
         return previous
     }

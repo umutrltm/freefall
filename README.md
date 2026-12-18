@@ -116,7 +116,9 @@ To test provider access, run `freefall doctor --ping`. This sends a short text r
 supported provider with a key and may incur charges. It uses your configured model for a matching
 text provider and defaults for the others. To test just one model, use
 `freefall doctor --ping --ping-spec gemini:YOUR_MODEL_ID`. A ping that returns no text within
-20 tokens is inconclusive about model access and appears as a failed check.
+20 tokens is inconclusive about model access and appears as a failed check. A `pi:` model needs no
+key, so `--ping` leaves it out; `--ping-spec pi:<provider>/<model id>` sends that model a real
+request through your Pi, which counts against that sign-in.
 
 ## How it works
 
@@ -149,7 +151,7 @@ flowchart LR
 
 - **Native macOS app.** A menu-bar app with push to talk (hold the talk shortcut, ⌃Space by default), an on-screen companion that shows where it is about to act, and four input modes: Dry-run, Background (works inside another app while your pointer stays put), Drive, and Guide (explains, points and draws, never acts). See [The macOS app](#the-macos-app).
 - **Spoken replies, off by default.** Answers are written on screen. Turn on Speak replies (Settings > Voice) and every reply is spoken as it arrives, on your Mac with no key and no network. An OpenAI voice is optional. The talk shortcut (⌃Space by default) or Esc stops it at once.
-- **Any model.** One `vendor:model` string picks the planner: OpenAI, Anthropic, Gemini, OpenRouter, Ollama, LM Studio, vLLM or any OpenAI-compatible server. Or your ChatGPT plan, with no API key, through the Codex CLI you already signed in with. No vendor SDKs; every adapter is a thin HTTP client.
+- **Any model.** One `vendor:model` string picks the planner: OpenAI, Anthropic, Gemini, OpenRouter, Ollama, LM Studio, vLLM or any OpenAI-compatible server. Or your ChatGPT plan, with no API key, through the Codex CLI you already signed in with. Or any model your Pi is signed in to that can read images (never a Claude plan), with no API key, through the Pi CLI. No vendor SDKs; every HTTP adapter is a thin client (`chatgpt:` and `pi:` run the CLI you already use).
 - **The best model by default.** On first launch Freefall picks the best working model from the public benchmark ([BENCHMARKS.md](BENCHMARKS.md)), one that passed every safety check, and keeps that pick. A model you choose always wins.
 - **Sign in with ChatGPT (Mac).** One click runs the Codex sign-in and switches to your ChatGPT plan, with the usual disclosure first.
 - **Full-duplex Live voice (opt-in).** Google's gemini-live-duplex-1 listens while it talks: talk over it and its voice and running actions stop; say "stop" and the work stops. See [Live mode](#live-mode-preview).
@@ -164,7 +166,7 @@ flowchart LR
 - **Realtime and computer-use models.** OpenAI Realtime, Gemini Live and Gemini Computer Use are supported providers.
 - **Live mode (preview).** An always-on voice and screen session: one realtime model hears you, watches the screen and acts through tools while you talk. See [Live mode](#live-mode-preview).
 - **Six clocks.** Every action logs observation, transport, inference, dispatch, app response and feedback time to local JSONL. `freefall replay` prints the table; `freefall bench` measures capture and provider latency.
-- **MCP server.** `freefall mcp` lets other agents (Claude Code, Codex, Cursor) watch the screen, start tasks and send commands through the same safety gate. See [Use it from other agents](#use-it-from-other-agents-mcp).
+- **MCP server.** `freefall mcp` lets other agents (Claude Code, Codex, Pi, Cursor) watch the screen, start tasks and send commands through the same safety gate. See [Use it from other agents](#use-it-from-other-agents-mcp).
 - **Brain server.** `freefall serve` runs the planner, decision model, safety gate and task list behind a local WebSocket. The macOS app streams frames and audio to it.
 - **Out of your way.** The app acts in Background mode by default and asks only before sending, deleting, paying or entering a password. Esc twice stops everything. The command line stays dry-run unless you pass `--live`. See [Safety](#safety).
 
@@ -366,6 +368,23 @@ Cursor (`.cursor/mcp.json`):
 { "mcpServers": { "freefall": { "command": "freefall", "args": ["mcp"] } } }
 ```
 
+Pi (`~/.pi/agent/mcp.json`; `pi mcp list` checks it):
+
+```bash
+pi mcp add freefall --exposure direct -- freefall mcp
+```
+
+Over HTTP, with `FREEFALL_MCP_TOKEN` also set where Pi runs (Pi sends it as the bearer token):
+
+```bash
+pi mcp add freefall --exposure direct --url http://127.0.0.1:8766/mcp --bearer-token-env-var FREEFALL_MCP_TOKEN
+```
+
+- `--exposure direct` declares Freefall's nine tools to the model like Pi's built-in ones; with Pi's default, `codemode`, the model has to call them from a script and pass the screen image on itself.
+- Keep it in your user file, as above, not in a project's `.pi/mcp.json` (`-l`), which Pi reads only in projects you trust.
+- In a Pi session that is already running, type `/reload`.
+- If Pi cannot find `freefall`, add it with its full path: `pi mcp add freefall --exposure direct -- "$(command -v freefall)" mcp`.
+
 Tools:
 
 | Tool | What it does |
@@ -395,6 +414,9 @@ Run `freefall serve` with the app connected and the MCP server drives the app th
 | `deepseek:<model>` | DeepSeek Chat Completions, streamed with thinking off, e.g. `deepseek:deepseek-flash` (`deepseek-v4-pro` cannot read images) |
 | `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | local or self-hosted servers |
 | `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. In the app: Settings > Models > Use my ChatGPT plan |
+| `pi:<provider>/<model id>` | any model your Pi is signed in to that reads images, no API key, e.g. `pi:openai-codex/gpt-6-luna` or `pi:openrouter/google/gemini-3.1-flash-lite` (the provider and model id as `pi --list-models` names them; add `:low` or `:high` to let it think first): runs the Pi CLI you installed and signed in with (`pi`, then `/login`), locked down (no tools, extensions, skills, context files or MCP servers, ephemeral) so it can only reply with text. A key exported only in your shell (such as `OPENROUTER_API_KEY`) does not reach Pi when Freefall runs it: store it in Pi with `/login`. Freefall never opens Pi's sign-in files. Never a Claude plan: Anthropic lets only its own apps use one, so Pi's `anthropic` provider is refused; use `anthropic:` with an API key. In the app: Settings > Models > Use Pi |
+
+With `pi:`, the brain looks for `pi` in `~/.local/bin`, `~/.pi/agent/bin`, the usual install folders, then your PATH, and runs it only if no one but you or an administrator can replace it. `pi_bin` (or `FREEFALL_PI_BIN`) names its absolute path instead. `pi_thinking` (or `FREEFALL_PI_THINKING`) is the thinking level of a `pi:` spec that does not name one: `off` (the default), `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. A `freefall.toml` in the working folder cannot set either. In `freefall doctor`, the `Pi:` line says whether Pi was found and is signed in to a model Freefall can use, asked without the keys in your shell, as Freefall runs Pi. When your configured model is a `pi:` one, it checks that model and says what to fix; to check one without changing your config, run for example `FREEFALL_PROVIDER=pi:openai-codex/gpt-6-luna freefall doctor`.
 
 Decision models (`--decider`): `openai:gpt-6-luna` (OpenAI Decisions API), `structured:<provider string>` (JSON answers from any provider above), `jev` (TypeSafe), `jev:openrouter:typesafe/jev-1.14` (Jev through OpenRouter's Decisions API, same OpenRouter key as the planner), `nemotron` (NVIDIA Nemotron 3.5 Decision 8B on your own vLLM or SGLang server, no key, text only: frames are not sent, the safety gate keeps its offline check as a floor, a malformed or empty reply asks instead of running, and Live mode's `check` tool and MCP `decide` do not work; `FREEFALL_NEMOTRON_BASE_URL`, default `http://127.0.0.1:8000/v1`), `local` (offline heuristics, used when no key is set).
 
@@ -507,7 +529,7 @@ The Windows and Linux previews do the same in the terminal. A run with `--text` 
 
 | Who gets it | What | How often |
 |---|---|---|
-| Your model (OpenRouter, OpenAI, Anthropic, Google, DeepSeek) | Newest frame, task, accessibility text, your notes for the app in use | Once per planning turn |
+| Your model (OpenRouter, OpenAI, Anthropic, Google, DeepSeek; with `pi:`, the company behind the Pi provider, and for a gateway also the model's maker when the model id shows it, such as "GitHub (Anthropic model)") | Newest frame, task, accessibility text, your notes for the app in use | Once per planning turn |
 | Live model (Google by default, or OpenAI) | Voice and screen | While Live is on: about 1 frame a second while you talk |
 | DeepSeek, if it is your model, no OpenAI key is saved and no speech model on this Mac is selected | Push-to-talk audio | Per push to talk |
 | OpenAI, if its key is saved | Push-to-talk audio, unless a speech model on this Mac is selected; the action and frame for the safety check | Per push to talk; per click or typed text |
@@ -530,9 +552,9 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## FAQ
 
-**Do I need an API key?** Not to try it: the Demo model is scripted and runs offline, and a local model through Ollama needs no key. For real work, one OpenRouter key gives you most models; OpenAI, Anthropic and Gemini keys work directly.
+**Do I need an API key?** Not to try it: the Demo model is scripted and runs offline, and a local model through Ollama needs no key. For real work, one OpenRouter key gives you most models; OpenAI, Anthropic and Gemini keys work directly, and `pi:` needs no key in Freefall: it uses what your Pi is signed in to with `/login`.
 
-**Where do my keys go?** The app keeps them in your login Keychain and passes the ones the brain needs (your model's key, the Live model's key, and OpenAI's for voice) to the brain it starts, as environment variables of that one process. A brain you start yourself, and the command line, read your environment instead. Keys are never written to files or logs, and provider errors that echo a key back are scrubbed before they are shown or logged.
+**Where do my keys go?** The app keeps them in your login Keychain and passes the ones the brain needs (your model's key, the Live model's key, and OpenAI's for voice) to the brain it starts, as environment variables of that one process. A brain you start yourself, and the command line, read your environment instead. Keys are never written to files or logs, and provider errors that echo a key back are scrubbed before they are shown or logged. Pi uses only the sign-ins and keys it keeps itself: Freefall passes it none of yours and never opens Pi's sign-in files, so a key exported only in your shell does not reach Pi when Freefall runs it. Store it in Pi with `/login`.
 
 **My Ollama-compatible endpoint requires a Bearer key.** Set `OLLAMA_API_KEY` in the environment of the process that starts the brain, and the gateway's URL in the brain's config (`~/.config/freefall/config.toml`):
 
